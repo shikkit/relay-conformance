@@ -981,11 +981,17 @@ async function handleRequest(
     return;
   }
 
-  const conversationId = validConversationId(req.headers["x-shikkit-conversation-id"]);
+  const rawConversationId =
+    typeof req.headers["x-shikkit-conversation-id"] === "string"
+      ? req.headers["x-shikkit-conversation-id"]
+      : undefined;
+  const conversationId = validConversationId(rawConversationId);
   const recordedConversationId =
     cfg.switches.has("record-wrong-conversation") && conversationId !== undefined
       ? "conv-wrong"
-      : conversationId;
+      : cfg.switches.has("record-any-conversation") && rawConversationId !== undefined
+        ? rawConversationId
+        : conversationId;
   const baseRecord = (): Pick<
     RecordFields,
     "requestId" | "time" | "conversationId" | "latencyMs" | "rc_repeat"

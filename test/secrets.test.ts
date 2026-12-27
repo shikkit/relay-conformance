@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runConformance } from "./helpers.ts";
@@ -33,8 +33,9 @@ function windowsOf(secret: string): string[] {
   return out;
 }
 
-test("a relay that repeats tokens in errors and records fails only those two rules and leaks nothing to output", async () => {
+test("a relay that repeats tokens in errors and records fails only those two rules and leaks nothing to output", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "rc-secrets-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const secretsPath = join(dir, "secrets.jsonl");
   const result = await runConformance({
     ...FAST,
@@ -69,9 +70,7 @@ test("a relay that repeats tokens in errors and records fails only those two rul
     }
   }
   assert.ok(secrets.length > 0, "at least one 16-character secret was repeated");
-  const reportText = result.reportPath
-    ? readFileSync(result.reportPath, "utf8")
-    : JSON.stringify(result.report);
+  const reportText = result.reportText ?? JSON.stringify(result.report);
   for (const text of [result.screen, reportText]) {
     assert.ok(text.includes("[hidden]"), "repeated secrets are replaced by [hidden]");
     for (const secret of new Set(secrets)) {

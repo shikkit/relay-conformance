@@ -12,8 +12,8 @@ import {
   type NotOfferedProbe,
 } from "./checks/list.ts";
 import { FakeProvider } from "./provider/fake.ts";
-import { HttpClient, Ledger, type HttpResult } from "./http/client.ts";
-import { describeResponse } from "./checks/common.ts";
+import { HttpClient, Ledger, type HttpResult, type RequestOptions } from "./http/client.ts";
+import { describeResponse, isChatPath } from "./checks/common.ts";
 import {
   QUICK_BUDGET_REASON,
   QUICK_REQUEST_TIMEOUT_MS,
@@ -174,6 +174,42 @@ export async function runFull(options: RunOptions): Promise<FullRunResult> {
   };
 
   const runByCheck = new Map<CheckDefinition, Outcome>();
+  let halted = false;
+  const guardClient = (name: string, client: HttpClient): void => {
+    const original = client.request.bind(client);
+    client.request = async (options?: RequestOptions): Promise<HttpResult> => {
+      if (halted) {
+        throw new RelayFailure(
+          "the run stops sending requests",
+          stopReason ?? "the run was stopped",
+        );
+      }
+      const res = await original(options);
+      const exchange = res.exchange;
+      if (
+        name !== "main" &&
+        !halted &&
+        res.status === 200 &&
+        exchange.sent.method === "POST" &&
+        isChatPath(exchange.sent.path) &&
+        exchange.sent.marker !== undefined &&
+        fake.getCall(exchange.sent.marker) === undefined
+      ) {
+        halted = true;
+        if (stopReason === undefined) {
+          stopReason =
+            `the "${name}" arrangement answered a chat request with 200 but the suite's provider did not receive it; ` +
+            `the "${name}" arrangement may be connected to a real, paid model`;
+        }
+        controller.abort();
+        throw new RelayFailure(
+          `the suite's provider receives the "${name}" arrangement's chat request`,
+          `no provider call carried the marker; the "${name}" arrangement may be connected to a real, paid model`,
+        );
+      }
+      return res;
+    };
+  };
 
   try {
     if (!controller.signal.aborted) {
@@ -226,11 +262,13 @@ export async function runFull(options: RunOptions): Promise<FullRunResult> {
         });
         handles.push(handle);
       }
-      clients[name] = new HttpClient({
+      const client = new HttpClient({
         baseUrl: resolved.baseUrl,
         deadlineMs: setup.limits.requestSeconds * 1000,
         ledger,
       });
+      guardClient(name, client);
+      clients[name] = client;
       startedArrangements.add(name);
     };
 
@@ -375,6 +413,13 @@ export async function runFull(options: RunOptions): Promise<FullRunResult> {
         : undefined;
     };
 
+    const probeNeedOutcome = (check: CheckDefinition): Outcome | undefined => {
+      for (const need of check.notOfferedNeeds ?? []) {
+        if (!needStatus(need).available) return { result: "not_offered" };
+      }
+      return undefined;
+    };
+
     const runCheck = async (check: CheckDefinition): Promise<Outcome> => {
       if (controller.signal.aborted) return abortedOutcome();
 
@@ -388,8 +433,8 @@ export async function runFull(options: RunOptions): Promise<FullRunResult> {
         }
         if (declared === false) {
           if (!check.notOffered) return { result: "not_offered" };
-          const unmet = missingNeedOutcome(check);
-          if (unmet !== undefined) return unmet;
+          const probeUnavailable = probeNeedOutcome(check);
+          if (probeUnavailable !== undefined) return probeUnavailable;
           if (!clients.main) return abortedOutcome();
           try {
             const probe = await raceAbort(

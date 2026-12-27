@@ -1,9 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { afterEach } from "node:test";
 import { runConformance } from "./helpers.ts";
+
+const tempDirs: string[] = [];
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 const FAST_DECLARED = {
   maxTokens: 64,
@@ -50,6 +58,7 @@ async function runHang(
   limits: Record<string, number>,
 ): Promise<{ pids: number[]; result: Awaited<ReturnType<typeof runConformance>> }> {
   const dir = mkdtempSync(join(tmpdir(), "rc-robust-"));
+  tempDirs.push(dir);
   const pidFile = join(dir, "pids.txt");
   const result = await runConformance({
     declared: FAST_DECLARED,
@@ -97,6 +106,7 @@ for (const scenario of [
 
 test("SIGINT during a run exits 2 without conformant and leaves no child process", async () => {
   const dir = mkdtempSync(join(tmpdir(), "rc-robust-"));
+  tempDirs.push(dir);
   const pidFile = join(dir, "pids.txt");
   const started = Date.now();
   const result = await runConformance({

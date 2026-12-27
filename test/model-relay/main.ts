@@ -1,7 +1,17 @@
-import { appendFileSync } from "node:fs";
+import { appendFileSync, writeSync } from "node:fs";
 import { loadConfig, startRelay } from "./relay.ts";
 
 try {
+  const startupPadding = Number(process.env.STARTUP_PADDING_BYTES ?? "0");
+  if (Number.isFinite(startupPadding) && startupPadding > 0) {
+    const chunk = Buffer.alloc(4096, "x");
+    chunk[chunk.length - 1] = 0x0a;
+    let written = 0;
+    while (written < startupPadding) {
+      writeSync(1, chunk);
+      written += chunk.length;
+    }
+  }
   const relay = await startRelay(loadConfig());
   const pidFile = process.env.PID_FILE;
   if (pidFile !== undefined && pidFile.length > 0) {

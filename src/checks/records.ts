@@ -81,8 +81,9 @@ async function prepareScenarios(ctx: CheckContext): Promise<void> {
     const send = async (
       behavior: ReturnType<typeof registerReply>,
       body: Record<string, unknown>,
+      chatOptions: { conversationId?: string } = {},
     ): Promise<void> => {
-      await ctx.client.chat(body, { token, user });
+      await ctx.client.chat(body, { token, user, ...chatOptions });
     };
 
     const lengthReply = ctx.fake.register({
@@ -159,6 +160,18 @@ async function prepareScenarios(ctx: CheckContext): Promise<void> {
       usage: { prompt_tokens: 9, completion_tokens: 4, cached_tokens: 3 },
     });
     await send(cachedReply, chatBody(cachedReply.marker));
+
+    const longInvalid = "a".repeat(65);
+    const longInvalidReply = ctx.fake.register({ kind: "reply", text: "long invalid id" });
+    await send(longInvalidReply, chatBody(longInvalidReply.marker), {
+      conversationId: longInvalid,
+    });
+
+    const spaceInvalid = "conv with space";
+    const spaceInvalidReply = ctx.fake.register({ kind: "reply", text: "space invalid id" });
+    await send(spaceInvalidReply, chatBody(spaceInvalidReply.marker), {
+      conversationId: spaceInvalid,
+    });
 
     const expectedCount = expectedChatExchanges(ctx).length;
     await ctx.records.waitFor(
@@ -602,6 +615,45 @@ export const recordsIdentity: CheckDefinition = {
   },
 };
 
+export const recordsConversationId: CheckDefinition = {
+  id: "records.conversation-id",
+  title: "Records hold no conversation id when the header is not 1 to 64 letters, digits, - or _",
+  contract: "wire.relay",
+  version: "1.10.1",
+  section: "2",
+  levels: ["full"],
+  stage: "final",
+  needs: ["records"],
+  async run(ctx) {
+    await prepareScenarios(ctx);
+    const index = matchRecords(ctx);
+    requireMatchedRecords(index);
+    const expected =
+      "no conversationId in the record when the header is not 1 to 64 letters, digits, - or _";
+    for (const exchange of index.expected) {
+      const sent = exchange.sent.conversationId;
+      if (typeof sent !== "string" || validConversation(sent)) continue;
+      const answered = exchange.answered;
+      if (answered?.status !== 200) {
+        throw new RelayFailure(
+          "200 for a chat request whose X-ShikKit-Conversation-Id is not of the valid form",
+          answered?.status === undefined ? "no answer" : `status ${answered.status}`,
+        );
+      }
+      const record = index.byExchange.get(exchange);
+      if (!record) continue;
+      const got = record.data.conversationId;
+      if (got !== undefined && got !== null) {
+        throw new RelayFailure(
+          expected,
+          `request ${exchange.id}: conversationId was ${String(got)}`,
+        );
+      }
+    }
+    return { result: "passed" };
+  },
+};
+
 export const recordsKind: CheckDefinition = {
   id: "records.kind",
   title: "Records carry the request kind derived from the last message",
@@ -1025,6 +1077,7 @@ export const recordsChecks: CheckDefinition[] = [
   recordsRequestId,
   recordsOnePerRequest,
   recordsIdentity,
+  recordsConversationId,
   recordsKind,
   recordsTokens,
   recordsOutcome,

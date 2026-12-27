@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { spawn } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECKS } from "../src/checks/list.ts";
@@ -354,6 +354,7 @@ async function invokeQuick(
       report = undefined;
     }
   }
+  rmSync(dir, { recursive: true, force: true });
   return {
     exitCode: code,
     signal,

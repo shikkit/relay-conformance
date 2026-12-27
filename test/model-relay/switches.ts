@@ -124,7 +124,13 @@ export const SWITCHES: SwitchRow[] = [
   {
     check: "request.required-headers",
     switch: "require-conversation-id",
-    alsoFails: [],
+    alsoFails: [
+      {
+        check: "records.conversation-id",
+        reason:
+          "the switch refuses requests whose conversation id is not valid with 400 instead of answering normally",
+      },
+    ],
   },
   {
     check: "reply.json",
@@ -339,6 +345,11 @@ export const SWITCHES: SwitchRow[] = [
   {
     check: "records.identity",
     switch: "record-wrong-conversation",
+    alsoFails: [],
+  },
+  {
+    check: "records.conversation-id",
+    switch: "record-any-conversation",
     alsoFails: [],
   },
   {

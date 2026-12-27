@@ -117,6 +117,7 @@ export interface CheckDefinition {
   section: string;
   levels: Level[];
   needs?: Need[];
+  notOfferedNeeds?: Need[];
   optional?: OptionalKey;
   stage: Stage;
   run(context: CheckContext): Outcome | Promise<Outcome>;

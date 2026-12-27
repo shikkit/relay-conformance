@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { afterEach } from "node:test";
 import {
   fillPlaceholders,
   loadSetup,
@@ -11,8 +12,16 @@ import {
   type PlaceholderValues,
 } from "../src/setup/load.ts";
 
+const tempDirs: string[] = [];
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 function tempSetup(value: unknown): string {
   const dir = mkdtempSync(join(tmpdir(), "rc-setup-"));
+  tempDirs.push(dir);
   const file = join(dir, "setup.json");
   writeFileSync(file, JSON.stringify(value));
   return file;

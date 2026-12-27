@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, existsSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ReportData } from "../src/report/report.ts";
@@ -41,6 +41,8 @@ export interface HelperRunOptions {
   limits?: Partial<Record<"runSeconds" | "requestSeconds" | "startSeconds" | "recordSeconds" | "toleranceSeconds", number>>;
   records?: Record<string, unknown> | null;
   setupOverrides?: Record<string, unknown>;
+  omitArrangements?: string[];
+  arrangementOverrides?: Record<string, unknown>;
   relayEnv?: Record<string, string>;
   report?: boolean;
   timeoutMs?: number;
@@ -55,6 +57,7 @@ export interface HelperRunResult {
   stderr: string;
   screen: string;
   report?: ReportData;
+  reportText?: string;
   setupPath: string;
   reportPath?: string;
 }
@@ -120,14 +123,19 @@ export async function runConformance(
     interactions: true,
     ...(options.optional ?? {}),
   };
+  const arrangements: Record<string, unknown> = {
+    main: arrangement(),
+    switched_off: arrangement({ KILL_SWITCH: "on" }),
+    admitted_users: arrangement({ ALLOWLIST: "{admittedUser}" }),
+    silent_keys: arrangement({ JWKS_URL: "{silentJwksUrl}" }),
+    tenant_at_limit: arrangement({ TENANT_AT_LIMIT: "on" }),
+  };
+  for (const name of options.omitArrangements ?? []) delete arrangements[name];
+  if (options.arrangementOverrides !== undefined) {
+    Object.assign(arrangements, options.arrangementOverrides);
+  }
   const raw: Record<string, unknown> = {
-    arrangements: {
-      main: arrangement(),
-      switched_off: arrangement({ KILL_SWITCH: "on" }),
-      admitted_users: arrangement({ ALLOWLIST: "{admittedUser}" }),
-      silent_keys: arrangement({ JWKS_URL: "{silentJwksUrl}" }),
-      tenant_at_limit: arrangement({ TENANT_AT_LIMIT: "on" }),
-    },
+    arrangements,
     tokens: { type: tokenType },
     declared,
     optional,
@@ -198,13 +206,16 @@ export async function runConformance(
   if (timedOut && stderr.length === 0) stderr = "helper timeout\n";
 
   let report: ReportData | undefined;
+  let reportText: string | undefined;
   if (reportPath !== undefined && existsSync(reportPath)) {
     try {
-      report = JSON.parse(readFileSync(reportPath, "utf8")) as ReportData;
+      reportText = readFileSync(reportPath, "utf8");
+      report = JSON.parse(reportText) as ReportData;
     } catch {
       report = undefined;
     }
   }
+  rmSync(dir, { recursive: true, force: true });
   return {
     exitCode: result.code,
     signal: result.signal,
@@ -212,6 +223,7 @@ export async function runConformance(
     stderr,
     screen: stdout + stderr,
     report,
+    reportText,
     setupPath,
     reportPath,
   };

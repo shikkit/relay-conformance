@@ -2,12 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { afterEach } from "node:test";
 import { loadSetup, type Setup } from "../src/setup/load.ts";
 import { RelayFailure, type CheckDefinition, type Outcome } from "../src/checks/list.ts";
 import { runFull } from "../src/run.ts";
+
+const tempDirs: string[] = [];
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -64,6 +72,7 @@ async function makeSetup(
     ...overrides,
   };
   const dir = mkdtempSync(join(tmpdir(), "rc-runner-"));
+  tempDirs.push(dir);
   const file = join(dir, "setup.json");
   writeFileSync(file, JSON.stringify(raw));
   return loadSetup(file);

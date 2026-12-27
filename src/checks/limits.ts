@@ -451,6 +451,7 @@ export const limitsTurnGrace: CheckDefinition = {
   stage: "parallel",
   optional: "turnGrace",
   needs: ["tokensPerUser", "turnGraceCalls", "turnGraceSeconds"],
+  notOfferedNeeds: ["tokensPerUser"],
   async notOffered(ctx) {
     const limit = ctx.declared.tokensPerUser ?? 0;
     const user = ctx.user;

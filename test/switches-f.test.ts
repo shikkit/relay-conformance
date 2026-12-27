@@ -6,6 +6,7 @@ import { SWITCHES } from "./model-relay/switches.ts";
 const PHASE_F_CHECKS = [
   "records.one-per-request",
   "records.identity",
+  "records.conversation-id",
   "records.kind",
   "records.tokens",
   "records.outcome",

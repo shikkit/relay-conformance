@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { appendFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -44,9 +44,11 @@ test("a record line on stdout split inside a character is read whole", async () 
   assert.equal(store.records[0].data.model, TEXT);
 });
 
-test("a record line in a file split inside a character is read whole", () => {
+test("a record line in a file split inside a character is read whole", (t) => {
   const [first, second] = halves(`${JSON.stringify({ status: 200, model: TEXT })}\n`);
-  const path = join(mkdtempSync(join(tmpdir(), "rc-utf8-")), "records.jsonl");
+  const dir = mkdtempSync(join(tmpdir(), "rc-utf8-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "records.jsonl");
   writeFileSync(path, "");
   const store = new RecordStore();
   const source = new FileRecordSource(store, "file", path, 60_000);

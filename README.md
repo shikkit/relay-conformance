@@ -179,6 +179,7 @@ In the setup file, `true` means the feature is checked, `false` means its rules 
 | `records.request-id` | wire.relay 1.10.1 | §3 | full | requestId | Every answer carrying X-ShikKit-Request-Id has a record with that requestId |
 | `records.one-per-request` | wire.relay 1.10.1 | §14 | full | must-check | Every answered chat request has exactly one chat record |
 | `records.identity` | wire.relay 1.10.1 | §14 | full | must-check | Records carry the user and a valid conversation id where the token was checked |
+| `records.conversation-id` | wire.relay 1.10.1 | §2 | full | must-check | Records keep only a conversation id of 1 to 64 letters, digits, - or _ and hold no other |
 | `records.kind` | wire.relay 1.10.1 | §14 | full | must-check | Records carry the request kind derived from the last message |
 | `records.tokens` | wire.relay 1.10.1 | §14 | full | must-check | Provider-counted record tokens equal the provider numbers and refused records have none |
 | `records.outcome` | wire.relay 1.10.1 | §14 | full | must-check | Records carry the answer status, outcome and failure or refusal reason |
