@@ -179,6 +179,15 @@ interface RecordIndex {
   byRecord: Map<RecordLine, Exchange>;
 }
 
+function requireMatchedRecords(index: RecordIndex): void {
+  if (index.byExchange.size === 0) {
+    throw new RelayFailure(
+      "a record for each answered chat request",
+      "no record matched any answered chat request",
+    );
+  }
+}
+
 function matchRecords(ctx: CheckContext): RecordIndex {
   const expected = expectedChatExchanges(ctx);
   const records = chatRecords(ctx);
@@ -526,6 +535,7 @@ export const recordsIdentity: CheckDefinition = {
   async run(ctx) {
     await prepareScenarios(ctx);
     const index = matchRecords(ctx);
+    requireMatchedRecords(index);
     const expected = "userId and conversationId match the token and the sent conversation id where required";
     for (const exchange of index.expected) {
       const record = index.byExchange.get(exchange);
@@ -604,9 +614,8 @@ export const recordsKind: CheckDefinition = {
   async run(ctx) {
     await prepareScenarios(ctx);
     const index = matchRecords(ctx);
+    requireMatchedRecords(index);
     for (const exchange of index.expected) {
-      const record = index.byExchange.get(exchange);
-      if (!record) continue;
       const status = exchange.answered?.status ?? 0;
       const code = errorCodeOf(exchange.answered?.body ?? "");
       if (
@@ -618,6 +627,8 @@ export const recordsKind: CheckDefinition = {
       ) {
         continue;
       }
+      const record = index.byExchange.get(exchange);
+      if (!record) continue;
       const expectedKind = expectedRequestKind(exchange);
       if (expectedKind === undefined) continue;
       if (record.data.request !== expectedKind) {
@@ -643,6 +654,7 @@ export const recordsTokens: CheckDefinition = {
   async run(ctx) {
     await prepareScenarios(ctx);
     const index = matchRecords(ctx);
+    requireMatchedRecords(index);
     for (const exchange of index.expected) {
       const record = index.byExchange.get(exchange);
       if (!record) continue;
@@ -721,6 +733,7 @@ export const recordsOutcome: CheckDefinition = {
   async run(ctx) {
     await prepareScenarios(ctx);
     const index = matchRecords(ctx);
+    requireMatchedRecords(index);
     for (const exchange of index.expected) {
       const record = index.byExchange.get(exchange);
       if (!record) continue;
@@ -876,6 +889,12 @@ export const recordsNoContent: CheckDefinition = {
   needs: ["records"],
   async run(ctx) {
     await prepareScenarios(ctx);
+    if (ctx.records.records.length === 0) {
+      throw new RelayFailure(
+        "record lines to check for forbidden text",
+        "no record line was received",
+      );
+    }
     const forbidden = new Set<string>();
     if (ctx.providerKey.length > 0) forbidden.add(ctx.providerKey);
     for (const exchange of ctx.ledger.exchanges) {
@@ -914,6 +933,7 @@ export const recordsOtherFields: CheckDefinition = {
   async run(ctx) {
     await prepareScenarios(ctx);
     const index = matchRecords(ctx);
+    requireMatchedRecords(index);
     const tolerance = ctx.limits.toleranceSeconds * 1000;
     for (const exchange of index.expected) {
       const record = index.byExchange.get(exchange);

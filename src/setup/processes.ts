@@ -12,6 +12,7 @@ export interface StartChildOptions {
   baseUrl: string;
   startSeconds: number;
   signal?: AbortSignal;
+  onStdout?: (chunk: Buffer | string) => void;
 }
 
 const active = new Set<ChildProcessHandle>();
@@ -145,6 +146,12 @@ export async function startChildProcess(options: StartChildOptions): Promise<Chi
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
+  if (options.onStdout) {
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", options.onStdout);
+  } else {
+    child.stdout?.resume();
+  }
   const handle = new ChildProcessHandle(options.name, child);
   active.add(handle);
 

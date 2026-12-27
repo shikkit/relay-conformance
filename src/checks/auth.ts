@@ -159,6 +159,6 @@ export const authChecks: CheckDefinition[] = [
       }
       return { result: "passed" };
     },
-    { needs: ["silent_keys", "keyWaitSeconds", "keyset"] },
+    { needs: ["keyset", "silent_keys", "keyWaitSeconds"] },
   ),
 ];

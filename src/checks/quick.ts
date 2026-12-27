@@ -216,7 +216,16 @@ function leaksToken(text: string, token: string): boolean {
   return false;
 }
 
+function sawAnyAnswer(ledger: Ledger): boolean {
+  return ledger.exchanges.some(
+    (exchange) => exchange.answered !== null && exchange.answered.status !== undefined,
+  );
+}
+
 export function errorsShapeQuickOutcome(ledger: Ledger): Outcome {
+  if (!sawAnyAnswer(ledger)) {
+    return { result: "not_checked", reason: "no request got an answer" };
+  }
   for (const exchange of ledger.exchanges) {
     const answered = exchange.answered;
     if (!answered || answered.status === undefined || answered.status < 400) continue;
@@ -249,6 +258,9 @@ export function errorsShapeQuickOutcome(ledger: Ledger): Outcome {
 }
 
 export function errorsNoSecretsQuickOutcome(ledger: Ledger): Outcome {
+  if (!sawAnyAnswer(ledger)) {
+    return { result: "not_checked", reason: "no request got an answer" };
+  }
   const tokens = new Set<string>();
   for (const exchange of ledger.exchanges) {
     if (exchange.sent.token) tokens.add(exchange.sent.token);

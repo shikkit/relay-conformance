@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import net from "node:net";
+import { isAbsolute, resolve } from "node:path";
 import {
   CHECKS,
   RelayFailure,
@@ -194,7 +195,8 @@ export async function runFull(options: RunOptions): Promise<FullRunResult> {
     };
 
     if (setup.records?.from === "file" && setup.records.path !== undefined) {
-      const path = setup.records.path;
+      const rawPath = setup.records.path;
+      const path = isAbsolute(rawPath) ? rawPath : resolve(setup.dir, rawPath);
       fileSource = new FileRecordSource(recordStore, "file", path, 20);
       fileSource.start();
     }
@@ -218,11 +220,11 @@ export async function runFull(options: RunOptions): Promise<FullRunResult> {
           baseUrl: resolved.baseUrl,
           startSeconds: setup.limits.startSeconds,
           signal: controller.signal,
+          ...(setup.records?.from === "stdout"
+            ? { onStdout: (chunk: Buffer | string) => recordStore.ingestChunk(name, chunk) }
+            : {}),
         });
         handles.push(handle);
-        if (setup.records?.from === "stdout") {
-          recordStore.attachStream(name, handle.child.stdout);
-        }
       }
       clients[name] = new HttpClient({
         baseUrl: resolved.baseUrl,
@@ -258,6 +260,13 @@ export async function runFull(options: RunOptions): Promise<FullRunResult> {
       }
       const arrangementName = ARRANGEMENT_NEEDS[need];
       if (arrangementName !== undefined) {
+        if (arrangementName === "admitted_users" && setup.optional.admittedUsers === false) {
+          return {
+            available: false,
+            notOffered: true,
+            reason: 'optional feature "admittedUsers" is not offered',
+          };
+        }
         if (!startedArrangements.has(arrangementName)) {
           const detail = arrangementErrors.get(arrangementName);
           return {
@@ -350,6 +359,22 @@ export async function runFull(options: RunOptions): Promise<FullRunResult> {
       return { result: "not_checked", reason: `suite error: ${message}` };
     };
 
+    const missingNeedOutcome = (check: CheckDefinition): Outcome | undefined => {
+      let missingNeed: string | undefined;
+      for (const need of check.needs ?? []) {
+        const status = needStatus(need);
+        if (!status.available) {
+          if (status.notOffered) return { result: "not_offered" };
+          if (missingNeed === undefined) {
+            missingNeed = status.reason ?? `need "${need}" is not available`;
+          }
+        }
+      }
+      return missingNeed !== undefined
+        ? { result: "not_checked", reason: missingNeed }
+        : undefined;
+    };
+
     const runCheck = async (check: CheckDefinition): Promise<Outcome> => {
       if (controller.signal.aborted) return abortedOutcome();
 
@@ -363,6 +388,8 @@ export async function runFull(options: RunOptions): Promise<FullRunResult> {
         }
         if (declared === false) {
           if (!check.notOffered) return { result: "not_offered" };
+          const unmet = missingNeedOutcome(check);
+          if (unmet !== undefined) return unmet;
           if (!clients.main) return abortedOutcome();
           try {
             const probe = await raceAbort(
@@ -384,13 +411,8 @@ export async function runFull(options: RunOptions): Promise<FullRunResult> {
         }
       }
 
-      for (const need of check.needs ?? []) {
-        const status = needStatus(need);
-        if (!status.available) {
-          if (status.notOffered) return { result: "not_offered" };
-          return { result: "not_checked", reason: status.reason ?? `need "${need}" is not available` };
-        }
-      }
+      const unmet = missingNeedOutcome(check);
+      if (unmet !== undefined) return unmet;
 
       if (!clients.main) {
         return {
