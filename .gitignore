@@ -1,0 +1,14 @@
+node_modules/
+coverage/
+*.log
+.env
+.env.*
+# Process files that live outside the public repository.
+# Feature specs live in a separate private repository cloned into specs/.
+/specs/
+/.specify/*
+!/.specify/memory/
+/.specify/memory/*
+!/.specify/memory/constitution.md
+/.claude/
+/CLAUDE.md
