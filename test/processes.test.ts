@@ -90,6 +90,29 @@ test("a child that exits early is retried with a fresh port", async () => {
   }
 });
 
+test("a child that writes a large amount to stdout before listening starts with no stdout reader", async () => {
+  const lease = await reservePort("127.0.0.1");
+  let handle: Awaited<ReturnType<typeof startChildProcess>> | undefined;
+  try {
+    handle = await startChildProcess({
+      name: "padded-stdout",
+      command: process.execPath,
+      args: [modelRelayMain],
+      env: {
+        PORT: String(lease.port),
+        STARTUP_PADDING_BYTES: "262144",
+      },
+      cwd: repoRoot,
+      baseUrl: `http://127.0.0.1:${lease.port}/v1`,
+      startSeconds: 4,
+    });
+    assert.equal(handle.running, true);
+  } finally {
+    await handle?.stop();
+    lease.release();
+  }
+});
+
 test("a relay that exits during the run is reported as exited", async () => {
   const dir = mkdtempSync(join(tmpdir(), "rc-process-exit-"));
   tempDirs.push(dir);
