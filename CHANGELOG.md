@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-12-27 — CR-0043
+
+- Adds two full-level rules, `auth.issuer` and `auth.audience` (a relay accepts only tokens that were made for it).
+- A key-set relay that skips either check is no longer `conformant`.
+- A shared-secret relay reports them as `not offered`.
+- The quick level lists them as not checked.
+- The suite now checks `auth.relay` 1.4.0 section 2.
+
 ## 2026-12-27 — CR-0036
 
 - First version of the relay conformance suite.

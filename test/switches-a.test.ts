@@ -12,6 +12,8 @@ const PHASE_A_CHECKS = [
   "auth.not-yet-valid",
   "auth.bad-time-claims",
   "auth.no-user",
+  "auth.issuer",
+  "auth.audience",
   "auth.unusable-key",
   "auth.key-server-silent",
   "errors.shape",

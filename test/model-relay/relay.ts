@@ -412,10 +412,12 @@ async function verifyToken(
   if ("iat" in payload && typeof payload.iat !== "number" && !acceptBadTimeClaims) {
     return { ok: false, unavailable: false };
   }
-  if (payload.iss !== cfg.issuer) return { ok: false, unavailable: false };
+  if (!cfg.switches.has("ignore-issuer") && payload.iss !== cfg.issuer) {
+    return { ok: false, unavailable: false };
+  }
   const aud = payload.aud;
   const audOk = typeof aud === "string" ? aud === cfg.audience : Array.isArray(aud) && aud.includes(cfg.audience);
-  if (!audOk) return { ok: false, unavailable: false };
+  if (!cfg.switches.has("ignore-audience") && !audOk) return { ok: false, unavailable: false };
   const user = payload[cfg.userClaim];
   if (typeof user === "string" && user.length > 0) return { ok: true, userId: user };
   if (cfg.switches.has("accept-no-user")) {

@@ -35,7 +35,7 @@ import { streamChecks } from "./stream.ts";
 import { quickOfferedChecks } from "./quick.ts";
 
 export type ContractId = "wire.relay" | "auth.relay";
-export type ContractVersion = "1.10.1" | "1.3.0";
+export type ContractVersion = "1.10.1" | "1.4.0";
 export type Level = "full" | "quick";
 export type Stage = "first" | "parallel" | "final";
 
@@ -126,7 +126,7 @@ export interface CheckDefinition {
 
 export const CONTRACT_VERSIONS: { id: ContractId; version: ContractVersion }[] = [
   { id: "wire.relay", version: "1.10.1" },
-  { id: "auth.relay", version: "1.3.0" },
+  { id: "auth.relay", version: "1.4.0" },
 ];
 
 export const NEVER_CHECKED: string[] = [
