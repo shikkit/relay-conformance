@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import net from "node:net";
 import { isAbsolute, resolve } from "node:path";
 import {
   CHECKS,
@@ -40,7 +39,8 @@ import {
   type ResolvedArrangement,
   type Setup,
 } from "./setup/load.ts";
-import { startChildProcess, stopAllChildren, type ChildProcessHandle } from "./setup/processes.ts";
+import { startChildProcess, stopAllChildren, type ChildAttempt, type ChildProcessHandle } from "./setup/processes.ts";
+import { reservePort, type PortLease } from "./setup/ports.ts";
 import { FileRecordSource, RecordStore } from "./setup/records.ts";
 import { registerSecret, resetSecrets } from "./report/output.ts";
 import {
@@ -70,18 +70,6 @@ export interface FullRunResult {
 }
 
 const POOL_SIZE = 8;
-
-function getFreePort(host: string): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once("error", reject);
-    server.listen(0, host, () => {
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      server.close(() => resolve(port));
-    });
-  });
-}
 
 function urlHost(host: string): string {
   if (host.includes(":") && !host.startsWith("[")) return `[${host}]`;
@@ -163,7 +151,8 @@ export async function runFull(options: RunOptions): Promise<FullRunResult> {
   });
   const recordStore = new RecordStore();
   let fileSource: FileRecordSource | undefined;
-  const handles: ChildProcessHandle[] = [];
+  const portLeases: PortLease[] = [];
+  const handleByArrangement = new Map<string, ChildProcessHandle>();
   const clients: Record<string, HttpClient> = {};
   const startedArrangements = new Set<string>();
   const arrangementErrors = new Map<string, string>();
@@ -175,6 +164,26 @@ export async function runFull(options: RunOptions): Promise<FullRunResult> {
 
   const runByCheck = new Map<CheckDefinition, Outcome>();
   let halted = false;
+  let finishing = false;
+  const exitMessage = (name: string, code: number | null | undefined): string =>
+    `the "${name}" arrangement exited during the run${typeof code === "number" ? ` (code ${code})` : ""}`;
+  const noteChildExit = (name: string, code: number | null): void => {
+    if (finishing || controller.signal.aborted) return;
+    if (stopReason === undefined) stopReason = exitMessage(name, code);
+    controller.abort();
+  };
+  const assertArrangementRunning = (name: string): void => {
+    const handle = handleByArrangement.get(name);
+    if (!handle || handle.running) return;
+    const observed = exitMessage(name, handle.exitCode);
+    if (stopReason === undefined) stopReason = observed;
+    halted = true;
+    controller.abort();
+    throw new RelayFailure(
+      `the "${name}" arrangement stays running during the run`,
+      observed,
+    );
+  };
   const guardClient = (name: string, client: HttpClient): void => {
     const original = client.request.bind(client);
     client.request = async (options?: RequestOptions): Promise<HttpResult> => {
@@ -184,7 +193,9 @@ export async function runFull(options: RunOptions): Promise<FullRunResult> {
           stopReason ?? "the run was stopped",
         );
       }
+      assertArrangementRunning(name);
       const res = await original(options);
+      assertArrangementRunning(name);
       const exchange = res.exchange;
       if (
         name !== "main" &&
@@ -237,33 +248,65 @@ export async function runFull(options: RunOptions): Promise<FullRunResult> {
       fileSource.start();
     }
 
-    const resolveFor = async (name: string): Promise<ResolvedArrangement> => {
+    const resolveFor = async (
+      name: string,
+    ): Promise<{ resolved: ResolvedArrangement; lease?: PortLease }> => {
       const arrangement = setup.arrangements[name];
       if (!arrangement) throw new Error(`unknown arrangement "${name}"`);
-      const port = arrangement.urlOnly ? 0 : await getFreePort(setup.listen.host);
-      return resolveArrangement(setup, name, { ...baseValues, port });
+      if (arrangement.urlOnly) {
+        return {
+          resolved: resolveArrangement(setup, name, { ...baseValues, port: 0 }),
+        };
+      }
+      const lease = await reservePort(setup.listen.host);
+      portLeases.push(lease);
+      try {
+        return {
+          resolved: resolveArrangement(setup, name, { ...baseValues, port: lease.port }),
+          lease,
+        };
+      } catch (err) {
+        lease.release();
+        throw err;
+      }
     };
 
     const startArrangement = async (name: string): Promise<void> => {
-      const resolved = await resolveFor(name);
-      if (!resolved.urlOnly && resolved.command !== undefined) {
-        const handle = await startChildProcess({
-          name,
+      let current = await resolveFor(name);
+      const attemptOf = (resolved: ResolvedArrangement): ChildAttempt => {
+        if (resolved.command === undefined) {
+          throw new Error(`arrangement "${name}" has no command`);
+        }
+        return {
           command: resolved.command,
           args: resolved.args,
           env: resolved.env,
           cwd: resolved.cwd,
           baseUrl: resolved.baseUrl,
+        };
+      };
+      if (!current.resolved.urlOnly && current.resolved.command !== undefined) {
+        const first = attemptOf(current.resolved);
+        const restart = async (): Promise<ChildAttempt> => {
+          current.lease?.release();
+          current = await resolveFor(name);
+          return attemptOf(current.resolved);
+        };
+        const handle = await startChildProcess({
+          name,
+          ...first,
           startSeconds: setup.limits.startSeconds,
           signal: controller.signal,
+          restart,
           ...(setup.records?.from === "stdout"
             ? { onStdout: (chunk: Buffer | string) => recordStore.ingestChunk(name, chunk) }
             : {}),
         });
-        handles.push(handle);
+        handleByArrangement.set(name, handle);
+        void handle.exited.then((code) => noteChildExit(name, code));
       }
       const client = new HttpClient({
-        baseUrl: resolved.baseUrl,
+        baseUrl: current.resolved.baseUrl,
         deadlineMs: setup.limits.requestSeconds * 1000,
         ledger,
       });
@@ -615,6 +658,7 @@ export async function runFull(options: RunOptions): Promise<FullRunResult> {
     const screen = formatReport(report);
     return { report, screen, exitCode: verdict.exitCode, runs };
   } finally {
+    finishing = true;
     clearTimeout(limitTimer);
     if (options.signal) options.signal.removeEventListener("abort", onExternalAbort);
     process.off("SIGINT", onInterrupt);
@@ -626,6 +670,7 @@ export async function runFull(options: RunOptions): Promise<FullRunResult> {
       fake.close(),
       keyServers.close(),
     ]);
+    for (const lease of portLeases) lease.release();
   }
 }
 

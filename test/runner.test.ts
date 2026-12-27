@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import net from "node:net";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "node:test";
 import { loadSetup, type Setup } from "../src/setup/load.ts";
+import { reservePort } from "../src/setup/ports.ts";
 import { RelayFailure, type CheckDefinition, type Outcome } from "../src/checks/list.ts";
 import { runFull } from "../src/run.ts";
 
@@ -17,16 +17,8 @@ afterEach(() => {
   }
 });
 
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      server.close(() => resolve(port));
-    });
-  });
+async function freePort(): Promise<number> {
+  return (await reservePort("127.0.0.1")).port;
 }
 
 async function startStubRelay(): Promise<{ port: number; close(): Promise<void> }> {
