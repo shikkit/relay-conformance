@@ -384,7 +384,7 @@ test("report includes contracts, never checked list, notes and screen sections",
     assert.equal(run.report.level, "full");
     assert.deepEqual(run.report.contracts, [
       { id: "wire.relay", version: "1.10.1" },
-      { id: "auth.relay", version: "1.3.0" },
+      { id: "auth.relay", version: "1.4.0" },
     ]);
     assert.equal(
       run.report.publicContract,

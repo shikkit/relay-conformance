@@ -66,6 +66,8 @@ export interface TokenOptions {
   kind?: "normal" | "missing" | "random" | "wrong-key";
   user?: string;
   omitUser?: boolean;
+  iss?: string | null;
+  aud?: string | string[] | null;
   exp?: number | string;
   nbf?: number | string;
   iat?: number | string;
@@ -90,8 +92,12 @@ export function createToken(keys: KeyMaterial, options: TokenOptions = {}): stri
 
   const now = options.nowSeconds ?? Math.floor(Date.now() / 1000);
   const payload: Record<string, unknown> = { ...keys.claims, ...(options.extra ?? {}) };
-  payload.iss = keys.issuer;
-  payload.aud = keys.audience;
+  if (options.iss === undefined) payload.iss = keys.issuer;
+  else if (options.iss === null) delete payload.iss;
+  else payload.iss = options.iss;
+  if (options.aud === undefined) payload.aud = keys.audience;
+  else if (options.aud === null) delete payload.aud;
+  else payload.aud = options.aud;
   payload.iat = options.iat !== undefined ? options.iat : now;
   payload.exp =
     options.exp !== undefined ? options.exp : now + (options.lifetimeSeconds ?? 300);

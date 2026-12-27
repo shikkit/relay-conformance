@@ -62,6 +62,16 @@ export const SWITCHES: SwitchRow[] = [
     alsoFails: [],
   },
   {
+    check: "auth.issuer",
+    switch: "ignore-issuer",
+    alsoFails: [],
+  },
+  {
+    check: "auth.audience",
+    switch: "ignore-audience",
+    alsoFails: [],
+  },
+  {
     check: "auth.unusable-key",
     switch: "stop-at-unusable-key",
     alsoFails: [],

@@ -111,22 +111,24 @@ A relay without records cannot be `conformant`: the rules that need records are 
 
 These features are optional: browser origins (`cors`), activity reports (`reports`), switched-off actions (`actionsOff`), turn grace (`turnGrace`), the admitted-users list (`admittedUsers`), interaction counting (`interactions`), tenant limits (`tenantLimits`) and the request-id header (`requestId`). Everything else must be checked for `conformant`.
 
-In the setup file, `true` means the feature is checked, `false` means its rules are `not offered` (after the not-offered probe where there is one), and leaving it out means its rules are `not checked`. A shared-secret relay reports the two key-set rules as `not offered`.
+In the setup file, `true` means the feature is checked, `false` means its rules are `not offered` (after the not-offered probe where there is one), and leaving it out means its rules are `not checked`. A shared-secret relay reports the four key-set rules as `not offered`.
 
 ## Rule table
 
 | Rule | Contract | Section | Levels | Optional | What it checks |
 |---|---|---|---|---|---|
 | `endpoint.chat` | wire.relay 1.10.1 | §1 | full | must-check | The endpoint answers a chat request at the declared base path |
-| `auth.missing-token` | auth.relay 1.3.0 | §2 | full, quick | must-check | A request without a token gets 401 unauthenticated |
-| `auth.not-a-token` | auth.relay 1.3.0 | §2 | full, quick | must-check | A bearer value that is not a token gets 401 unauthenticated |
-| `auth.wrong-signature` | auth.relay 1.3.0 | §2 | full, quick | must-check | A token signed by another key gets 401 unauthenticated |
-| `auth.expired` | auth.relay 1.3.0 | §2 | full | must-check | An expired token gets 401 unauthenticated |
-| `auth.not-yet-valid` | auth.relay 1.3.0 | §2 | full | must-check | A token not yet valid gets 401 unauthenticated |
-| `auth.bad-time-claims` | auth.relay 1.3.0 | §2 | full | must-check | Malformed time claims get 401 unauthenticated |
-| `auth.no-user` | auth.relay 1.3.0 | §2 | full | must-check | A token without a user claim gets 401 unauthenticated |
-| `auth.unusable-key` | auth.relay 1.3.0 | §2 | full | must-check | An unusable key in the key set does not stop verification with the other keys |
-| `auth.key-server-silent` | auth.relay 1.3.0 | §2 | full | must-check | A silent key server gives 503 auth_unavailable within the key wait limit, then the next request works |
+| `auth.missing-token` | auth.relay 1.4.0 | §2 | full, quick | must-check | A request without a token gets 401 unauthenticated |
+| `auth.not-a-token` | auth.relay 1.4.0 | §2 | full, quick | must-check | A bearer value that is not a token gets 401 unauthenticated |
+| `auth.wrong-signature` | auth.relay 1.4.0 | §2 | full, quick | must-check | A token signed by another key gets 401 unauthenticated |
+| `auth.expired` | auth.relay 1.4.0 | §2 | full | must-check | An expired token gets 401 unauthenticated |
+| `auth.not-yet-valid` | auth.relay 1.4.0 | §2 | full | must-check | A token not yet valid gets 401 unauthenticated |
+| `auth.bad-time-claims` | auth.relay 1.4.0 | §2 | full | must-check | Malformed time claims get 401 unauthenticated |
+| `auth.no-user` | auth.relay 1.4.0 | §2 | full | must-check | A token without a user claim gets 401 unauthenticated |
+| `auth.issuer` | auth.relay 1.4.0 | §2 | full | must-check | A token of another issuer or without one gets 401 unauthenticated |
+| `auth.audience` | auth.relay 1.4.0 | §2 | full | must-check | A token gets 401 unauthenticated unless its audience names the relay |
+| `auth.unusable-key` | auth.relay 1.4.0 | §2 | full | must-check | An unusable key in the key set does not stop verification with the other keys |
+| `auth.key-server-silent` | auth.relay 1.4.0 | §2 | full | must-check | A silent key server gives 503 auth_unavailable within the key wait limit, then the next request works |
 | `errors.shape` | wire.relay 1.10.1 | §4 | full, quick | must-check | Every error answer on chat/completions uses the error body shape with text fields |
 | `errors.invalid-request` | wire.relay 1.10.1 | §4 | full | must-check | A body that is not JSON gets 400 invalid_request without a provider call |
 | `errors.no-secrets` | wire.relay 1.10.1 | §4 | full, quick | must-check | No error body or stream error frame holds a token, the provider key or a suite address |

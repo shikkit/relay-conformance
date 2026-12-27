@@ -30,7 +30,7 @@ function authCheck(
     id,
     title,
     contract: "auth.relay",
-    version: "1.3.0",
+    version: "1.4.0",
     section: "2",
     levels: ["full"],
     stage: "parallel",
@@ -97,6 +97,75 @@ export const authChecks: CheckDefinition[] = [
     "auth.no-user",
     "A token without a user claim gets 401 unauthenticated",
     (ctx) => expectUnauthenticated(ctx, makeToken(ctx, { omitUser: true })),
+  ),
+  authCheck(
+    "auth.issuer",
+    "A token of another issuer or without one gets 401 unauthenticated",
+    async (ctx) => {
+      const issuer = ctx.keyMaterial.issuer;
+      const cases: { name: string; options: Parameters<typeof makeToken>[1] }[] = [
+        { name: "another issuer", options: { iss: `${issuer}-other` } },
+        { name: "no issuer", options: { iss: null } },
+      ];
+      for (const item of cases) {
+        try {
+          await expectUnauthenticated(ctx, makeToken(ctx, item.options));
+        } catch (err) {
+          if (err instanceof RelayFailure) {
+            throw new RelayFailure(
+              "401 unauthenticated for another issuer and for no issuer",
+              `${item.name}: ${err.observed}`,
+            );
+          }
+          throw err;
+        }
+      }
+      return { result: "passed" };
+    },
+    { needs: ["keyset"] },
+  ),
+  authCheck(
+    "auth.audience",
+    "A token gets 401 unauthenticated unless its audience names the relay",
+    async (ctx) => {
+      const audience = ctx.keyMaterial.audience;
+      const cases: { name: string; options: Parameters<typeof makeToken>[1] }[] = [
+        { name: "another audience", options: { aud: `${audience}-other` } },
+        {
+          name: "a list of other audiences",
+          options: { aud: [`${audience}-other`, `${audience}-another`] },
+        },
+        { name: "an empty list", options: { aud: [] } },
+        { name: "no audience", options: { aud: null } },
+      ];
+      for (const item of cases) {
+        try {
+          await expectUnauthenticated(ctx, makeToken(ctx, item.options));
+        } catch (err) {
+          if (err instanceof RelayFailure) {
+            throw new RelayFailure(
+              "401 unauthenticated for an audience that does not name the relay",
+              `${item.name}: ${err.observed}`,
+            );
+          }
+          throw err;
+        }
+      }
+      const behavior = registerReply(ctx);
+      const token = makeToken(ctx, { aud: [`${audience}-other`, audience] });
+      const res = await ctx.client.chat(chatBody(behavior.marker), {
+        token,
+        user: ctx.user,
+      });
+      if (res.status !== 200) {
+        throw new RelayFailure(
+          "200 for an audience list that holds the relay's audience",
+          `a list holding the relay's audience: ${describeResponse(res)}`,
+        );
+      }
+      return { result: "passed" };
+    },
+    { needs: ["keyset"] },
   ),
   authCheck(
     "auth.unusable-key",

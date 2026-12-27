@@ -83,7 +83,7 @@ test("a feature left out of optional is listed and does not prevent conformant",
   assert.equal(result.exitCode, 0);
 });
 
-test("a shared-secret run is conformant with the two keyset rules not offered", async () => {
+test("a shared-secret run is conformant with the four keyset rules not offered", async () => {
   const result = await runConformance({
     ...FAST,
     tokenType: "shared_secret",
@@ -91,7 +91,13 @@ test("a shared-secret run is conformant with the two keyset rules not offered", 
   assert.ok(result.report, `no report; screen:\n${result.screen}`);
   assert.equal(result.report.verdict, "conformant", `screen:\n${result.screen}`);
   assert.equal(result.exitCode, 0);
-  for (const id of ["auth.unusable-key", "auth.key-server-silent"]) {
+  const keysetRules = [
+    "auth.issuer",
+    "auth.audience",
+    "auth.unusable-key",
+    "auth.key-server-silent",
+  ];
+  for (const id of keysetRules) {
     assert.equal(
       result.report.results.find((entry) => entry.id === id)?.result,
       "not_offered",
@@ -100,8 +106,7 @@ test("a shared-secret run is conformant with the two keyset rules not offered", 
   }
   const otherFailures = result.report.results.filter(
     (entry) =>
-      entry.id !== "auth.unusable-key" &&
-      entry.id !== "auth.key-server-silent" &&
+      !keysetRules.includes(entry.id) &&
       entry.result !== "passed",
   );
   assert.deepEqual(otherFailures.map((entry) => entry.id), []);
