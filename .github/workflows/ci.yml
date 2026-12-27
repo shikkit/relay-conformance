@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+env:
+  # To move the reference relay, change RELAY_COMMIT to a new shikkit/shikkit-flutter commit.
+  RELAY_COMMIT: f2612b56f3b9ef06663a7f70b51db0fabd9fc16f
+
+jobs:
+  test:
+    name: Test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node:
+          - "24"
+          - current
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  reference-relay:
+    name: Reference relay
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: shikkit/shikkit-flutter
+          ref: ${{ env.RELAY_COMMIT }}
+          path: relay-src
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+      - run: npm ci
+      - name: Build the reference relay image
+        run: docker build -t shikkit-reference-backend relay-src/reference_backend
+      - name: Copy the reference relay binary
+        run: |
+          mkdir -p .relay
+          container=$(docker create shikkit-reference-backend)
+          docker cp "$container:/server" .relay/server
+          docker rm "$container"
+          chmod +x .relay/server
+      - name: Run the full level against the reference relay
+        run: node src/cli.ts full setups/reference-relay.json
