@@ -1,0 +1,134 @@
+{
+  "arrangements": {
+    "main": {
+      "command": "../.relay/server",
+      "args": [],
+      "env": {
+        "AUTH_MODE": "jwks",
+        "JWKS_URL": "{jwksUrl}",
+        "JWT_ISSUER": "{issuer}",
+        "JWT_AUDIENCE": "{audience}",
+        "UPSTREAM_BASE_URL": "{providerUrl}",
+        "PROVIDER_API_KEY": "{providerKey}",
+        "MODEL": "relay-conformance",
+        "PORT": "{port}",
+        "BASE_PATH": "/x/v1",
+        "LIMIT_TOKENS": "100",
+        "MAX_OUTPUT_TOKENS": "64",
+        "MAX_REQUEST_BYTES": "4096",
+        "MAX_CONCURRENT_PER_USER": "2",
+        "TURN_GRACE_CALLS": "4",
+        "TURN_GRACE_SECONDS": "4",
+        "UPSTREAM_TIMEOUT_SECONDS": "2",
+        "STREAM_IDLE_TIMEOUT_SECONDS": "2",
+        "CORS_ALLOWED_ORIGINS": "{origin}",
+        "ACTIONS_OFF": "pay"
+      },
+      "baseUrl": "http://127.0.0.1:{port}/x/v1"
+    },
+    "switched_off": {
+      "command": "../.relay/server",
+      "args": [],
+      "env": {
+        "AUTH_MODE": "jwks",
+        "JWKS_URL": "{jwksUrl}",
+        "JWT_ISSUER": "{issuer}",
+        "JWT_AUDIENCE": "{audience}",
+        "UPSTREAM_BASE_URL": "{providerUrl}",
+        "PROVIDER_API_KEY": "{providerKey}",
+        "MODEL": "relay-conformance",
+        "PORT": "{port}",
+        "BASE_PATH": "/x/v1",
+        "LIMIT_TOKENS": "100",
+        "MAX_OUTPUT_TOKENS": "64",
+        "MAX_REQUEST_BYTES": "4096",
+        "MAX_CONCURRENT_PER_USER": "2",
+        "TURN_GRACE_CALLS": "4",
+        "TURN_GRACE_SECONDS": "4",
+        "UPSTREAM_TIMEOUT_SECONDS": "2",
+        "STREAM_IDLE_TIMEOUT_SECONDS": "2",
+        "CORS_ALLOWED_ORIGINS": "{origin}",
+        "ACTIONS_OFF": "pay",
+        "KILL_SWITCH": "on"
+      },
+      "baseUrl": "http://127.0.0.1:{port}/x/v1"
+    },
+    "admitted_users": {
+      "command": "../.relay/server",
+      "args": [],
+      "env": {
+        "AUTH_MODE": "jwks",
+        "JWKS_URL": "{jwksUrl}",
+        "JWT_ISSUER": "{issuer}",
+        "JWT_AUDIENCE": "{audience}",
+        "UPSTREAM_BASE_URL": "{providerUrl}",
+        "PROVIDER_API_KEY": "{providerKey}",
+        "MODEL": "relay-conformance",
+        "PORT": "{port}",
+        "BASE_PATH": "/x/v1",
+        "LIMIT_TOKENS": "100",
+        "MAX_OUTPUT_TOKENS": "64",
+        "MAX_REQUEST_BYTES": "4096",
+        "MAX_CONCURRENT_PER_USER": "2",
+        "TURN_GRACE_CALLS": "4",
+        "TURN_GRACE_SECONDS": "4",
+        "UPSTREAM_TIMEOUT_SECONDS": "2",
+        "STREAM_IDLE_TIMEOUT_SECONDS": "2",
+        "CORS_ALLOWED_ORIGINS": "{origin}",
+        "ACTIONS_OFF": "pay",
+        "ALLOWLIST": "{admittedUser}"
+      },
+      "baseUrl": "http://127.0.0.1:{port}/x/v1"
+    },
+    "silent_keys": {
+      "command": "../.relay/server",
+      "args": [],
+      "env": {
+        "AUTH_MODE": "jwks",
+        "JWKS_URL": "{silentJwksUrl}",
+        "JWT_ISSUER": "{issuer}",
+        "JWT_AUDIENCE": "{audience}",
+        "UPSTREAM_BASE_URL": "{providerUrl}",
+        "PROVIDER_API_KEY": "{providerKey}",
+        "MODEL": "relay-conformance",
+        "PORT": "{port}",
+        "BASE_PATH": "/x/v1",
+        "LIMIT_TOKENS": "100",
+        "MAX_OUTPUT_TOKENS": "64",
+        "MAX_REQUEST_BYTES": "4096",
+        "MAX_CONCURRENT_PER_USER": "2",
+        "TURN_GRACE_CALLS": "4",
+        "TURN_GRACE_SECONDS": "4",
+        "UPSTREAM_TIMEOUT_SECONDS": "2",
+        "STREAM_IDLE_TIMEOUT_SECONDS": "2",
+        "CORS_ALLOWED_ORIGINS": "{origin}",
+        "ACTIONS_OFF": "pay"
+      },
+      "baseUrl": "http://127.0.0.1:{port}/x/v1"
+    }
+  },
+  "records": {
+    "from": "stdout"
+  },
+  "declared": {
+    "maxTokens": 64,
+    "tokensPerUser": 100,
+    "requestsAtOnce": 2,
+    "maxRequestBytes": 4096,
+    "turnGraceCalls": 4,
+    "turnGraceSeconds": 4,
+    "providerTimeoutSeconds": 2,
+    "streamSilenceSeconds": 2,
+    "keyWaitSeconds": 10
+  },
+  "optional": {
+    "cors": true,
+    "reports": true,
+    "actionsOff": true,
+    "turnGrace": true,
+    "admittedUsers": true,
+    "interactions": false,
+    "tenantLimits": false,
+    "requestId": true
+  }
+}

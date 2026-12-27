@@ -1,0 +1,32 @@
+[
+  {
+    "name": "one message",
+    "steps": ["user"],
+    "count": 1
+  },
+  {
+    "name": "nine tool results",
+    "steps": ["user", "tool", "tool", "tool", "tool", "tool", "tool", "tool", "tool", "tool"],
+    "count": 1
+  },
+  {
+    "name": "eleven tool results",
+    "steps": ["user", "tool", "tool", "tool", "tool", "tool", "tool", "tool", "tool", "tool", "tool", "tool"],
+    "count": 2
+  },
+  {
+    "name": "two messages",
+    "steps": ["user", "user"],
+    "count": 2
+  },
+  {
+    "name": "refused, failed",
+    "steps": ["refused", "failed"],
+    "count": 0
+  },
+  {
+    "name": "tool result alone",
+    "steps": ["tool"],
+    "count": 1
+  }
+]

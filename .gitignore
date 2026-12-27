@@ -3,6 +3,8 @@ coverage/
 *.log
 .env
 .env.*
+# Compiled reference relay.
+.relay/
 # Process files that live outside the public repository.
 # Feature specs live in a separate private repository cloned into specs/.
 /specs/
