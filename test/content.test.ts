@@ -97,6 +97,41 @@ test("record-summary-text fails content.message-called", async () => {
   assert.deepEqual(failed, ["content.message-called"], `screen:\n${result.screen}`);
 });
 
+test("record-refused-text with a 403 answer still fails content.message-called", async () => {
+  const result = await runConformance({
+    ...FAST,
+    switch: ["record-refused-text", "wrong-refused-status"],
+  });
+  assert.ok(result.report, `no report; screen:\n${result.screen}`);
+  assert.equal(resultFor(result.report, "content.message-called"), "failed", result.screen);
+});
+
+test("accept-missing-token makes content.message-called not_checked", async () => {
+  const result = await runConformance({ ...FAST, switch: "accept-missing-token" });
+  assert.ok(result.report, `no report; screen:\n${result.screen}`);
+  assert.equal(resultFor(result.report, "content.message-called"), "not_checked", result.screen);
+});
+
+test("an unenforced user token limit makes content.message-called not_checked", async () => {
+  const result = await runConformance({
+    ...FAST,
+    relayEnv: { LIMIT_TOKENS: "100000" },
+  });
+  assert.ok(result.report, `no report; screen:\n${result.screen}`);
+  assert.equal(resultFor(result.report, "content.message-called"), "not_checked", result.screen);
+});
+
+test("a message record whose requestId differs from its chat record fails content.message-text", async () => {
+  const result = await runConformance({
+    ...FAST,
+    switch: "other-request-id",
+    relayEnv: { REQUEST_ID: "off" },
+    optional: { requestId: false },
+  });
+  assert.ok(result.report, `no report; screen:\n${result.screen}`);
+  assert.equal(resultFor(result.report, "content.message-text"), "failed", result.screen);
+});
+
 test("with the content features omitted the optional content rules are not_checked and the run is conformant", async () => {
   const result = await runConformance({
     ...FAST,

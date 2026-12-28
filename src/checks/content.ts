@@ -704,6 +704,20 @@ export const contentMessageText: CheckDefinition = {
             `${request}: requestId was missing or empty`,
           );
         }
+        const chatRecord = chatRecordForExchange(ctx, item.res, item.exchange);
+        if (chatRecord !== undefined) {
+          const chatRequestId = chatRecord.data.requestId;
+          if (
+            typeof chatRequestId !== "string" ||
+            chatRequestId.length === 0 ||
+            entry.data.requestId !== chatRequestId
+          ) {
+            throw new RelayFailure(
+              `a message record of ${request} holding the request id of that request`,
+              `${request}: message record requestId did not match its chat record`,
+            );
+          }
+        }
       }
       if (entry.data.userText !== item.userText) {
         throw new RelayFailure(
@@ -921,26 +935,34 @@ export const contentMessageCalled: CheckDefinition = {
     const words: AbsentWord[] = [];
     const judged: ChatItem[] = [];
     const blocked: string[] = [];
+    const addRefusedWords = (item: ChatItem, request: string): void => {
+      if (item.userWord !== undefined) {
+        words.push({ kind: "message text", request, word: item.userWord });
+      }
+      if (item.replyWord !== undefined) {
+        words.push({ kind: "reply", request, word: item.replyWord });
+      }
+    };
+    const judgeRefusal = (item: ChatItem, expectedStatus: number): void => {
+      const status = item.res.status;
+      const refused = status !== undefined && (status < 200 || status >= 300);
+      if (status === expectedStatus) {
+        addRefusedWords(item, `request ${item.exchange.id}`);
+        judged.push(item);
+        return;
+      }
+      if (refused) {
+        addRefusedWords(item, `request ${item.exchange.id}`);
+        judged.push(item);
+      }
+      blocked.push(
+        `request ${item.exchange.id} answered ${String(status ?? "nothing")}, so a refused request was not confirmed and absence cannot be judged`,
+      );
+    };
 
-    if (scenario.refused.res.status === 401) {
-      const request = `request ${scenario.refused.exchange.id}`;
-      if (scenario.refused.userWord !== undefined) {
-        words.push({ kind: "message text", request, word: scenario.refused.userWord });
-      }
-      if (scenario.refused.replyWord !== undefined) {
-        words.push({ kind: "reply", request, word: scenario.refused.replyWord });
-      }
-      judged.push(scenario.refused);
-    }
-    if (scenario.limitSecond !== undefined && scenario.limitSecond.res.status === 429) {
-      const request = `request ${scenario.limitSecond.exchange.id}`;
-      if (scenario.limitSecond.userWord !== undefined) {
-        words.push({ kind: "message text", request, word: scenario.limitSecond.userWord });
-      }
-      if (scenario.limitSecond.replyWord !== undefined) {
-        words.push({ kind: "reply", request, word: scenario.limitSecond.replyWord });
-      }
-      judged.push(scenario.limitSecond);
+    judgeRefusal(scenario.refused, 401);
+    if (scenario.limitSecond !== undefined) {
+      judgeRefusal(scenario.limitSecond, 429);
     }
     if (scenario.summary.res.status === 200) {
       words.push(...scenario.summaryAbsent);

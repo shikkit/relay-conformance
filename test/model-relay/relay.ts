@@ -1330,10 +1330,12 @@ async function handleRequest(
       } else {
         req.resume();
       }
-      sendError(401, "unauthenticated", "A user token is required.");
+      const refusedStatus =
+        cfg.logMessages && sw("wrong-refused-status") ? 403 : 401;
+      sendError(refusedStatus, "unauthenticated", "A user token is required.");
       writeRecord(cfg, {
         ...baseRecord(),
-        status: 401,
+        status: refusedStatus,
         outcome: "refused",
         reason: "unauthenticated",
       });
