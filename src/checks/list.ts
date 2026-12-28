@@ -29,13 +29,14 @@ import { reportsChecks } from "./reports.ts";
 import { actionsOffChecks } from "./actions-off.ts";
 import { recordsChecks } from "./records.ts";
 import { interactionsChecks } from "./interactions.ts";
+import { contentChecks } from "./content.ts";
 import { estimateChecks } from "./estimate.ts";
 import { requestChecks } from "./request.ts";
 import { streamChecks } from "./stream.ts";
 import { quickOfferedChecks } from "./quick.ts";
 
 export type ContractId = "wire.relay" | "auth.relay";
-export type ContractVersion = "1.10.1" | "1.4.0";
+export type ContractVersion = "1.11.1" | "1.4.0";
 export type Level = "full" | "quick";
 export type Stage = "first" | "parallel" | "final";
 
@@ -55,6 +56,8 @@ export type Need =
   | "admitted_users"
   | "silent_keys"
   | "tenant_at_limit"
+  | "messages_on"
+  | "action_content_on"
   | "keyset";
 
 export type OptionalKey = keyof OptionalFeatures;
@@ -125,7 +128,7 @@ export interface CheckDefinition {
 }
 
 export const CONTRACT_VERSIONS: { id: ContractId; version: ContractVersion }[] = [
-  { id: "wire.relay", version: "1.10.1" },
+  { id: "wire.relay", version: "1.11.1" },
   { id: "auth.relay", version: "1.4.0" },
 ];
 
@@ -162,5 +165,6 @@ export const CHECKS: CheckDefinition[] = [
   ...actionsOffChecks,
   ...recordsChecks,
   ...interactionsChecks,
+  ...contentChecks,
   ...quickOfferedChecks,
 ];

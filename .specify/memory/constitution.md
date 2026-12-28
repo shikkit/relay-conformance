@@ -216,7 +216,7 @@ that follow the contract.
 
 | Contract | Version | Scope checked by this repository | Public text |
 |---|---|---|---|
-| `wire.relay` | 1.10.1 | the relay contract | [proxy-wire.md](https://github.com/shikkit/shikkit-flutter/blob/main/docs/contracts/proxy-wire.md) |
+| `wire.relay` | 1.11.1 | the relay contract | [proxy-wire.md](https://github.com/shikkit/shikkit-flutter/blob/main/docs/contracts/proxy-wire.md) |
 | `auth.relay` | 1.4.0 | section 2, rules for any relay | `docs/contracts/relay-auth.md` in this repository |
 
 The canonical texts are kept by the maintainers. A rule MUST change there first, then in the public
@@ -241,4 +241,4 @@ copy, then in the checks.
 - Compliance is reviewed through the Constitution Check in each plan and in the review of each
   pull request.
 
-**Version**: 1.0.2 | **Ratified**: 2026-12-27 | **Last Amended**: 2026-12-27
+**Version**: 1.0.3 | **Ratified**: 2026-12-27 | **Last Amended**: 2026-12-28

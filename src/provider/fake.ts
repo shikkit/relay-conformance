@@ -68,6 +68,7 @@ export interface RegisteredBehavior {
   marker: string;
   kind: string;
   canaries: string[];
+  text: string;
 }
 
 export interface ProviderCall {
@@ -261,7 +262,12 @@ export class FakeProvider {
     const resolved = materialize(behavior);
     const marker = `[[rc:${randomBytes(8).toString("hex")}]]`;
     this.behaviors.set(marker, resolved);
-    return { marker, kind: resolved.kind, canaries: resolved.canaries };
+    return {
+      marker,
+      kind: resolved.kind,
+      canaries: resolved.canaries,
+      text: resolved.pieces.join(""),
+    };
   }
 
   getCall(marker: string): ProviderCall | undefined {

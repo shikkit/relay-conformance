@@ -47,7 +47,11 @@ test("a relay that repeats tokens in errors and records fails only those two rul
     .filter((entry) => entry.result === "failed")
     .map((entry) => entry.id)
     .sort();
-  assert.deepEqual(failed, ["errors.no-secrets", "records.no-content"], `screen:\n${result.screen}`);
+  assert.deepEqual(
+    failed,
+    ["content.no-secrets", "errors.no-secrets", "records.no-content"],
+    `screen:\n${result.screen}`,
+  );
   assert.equal(result.exitCode, 1);
 
   assert.ok(existsSync(secretsPath), "the model relay recorded the repeated values");

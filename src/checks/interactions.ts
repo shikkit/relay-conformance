@@ -43,7 +43,7 @@ export const interactionsCount: CheckDefinition = {
   id: "interactions.count",
   title: "Interaction counting follows the billable call and block-of-ten rules",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "11",
   levels: ["full"],
   stage: "parallel",

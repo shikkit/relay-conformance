@@ -403,6 +403,56 @@ export const SWITCHES: SwitchRow[] = [
     alsoFails: [],
   },
   {
+    check: "content.message-text",
+    switch: "no-message-record",
+    alsoFails: [
+      {
+        check: "content.message-cut",
+        reason: "no record means no cut text to find",
+      },
+    ],
+  },
+  {
+    check: "content.message-permission",
+    switch: "ignore-message-permission",
+    alsoFails: [],
+  },
+  {
+    check: "content.message-scope",
+    switch: "record-earlier-messages",
+    alsoFails: [],
+  },
+  {
+    check: "content.message-cut",
+    switch: "no-text-cut",
+    alsoFails: [],
+  },
+  {
+    check: "content.message-called",
+    switch: "record-refused-text",
+    alsoFails: [],
+  },
+  {
+    check: "content.message-only",
+    switch: "message-setting-records-actions",
+    alsoFails: [],
+  },
+  {
+    check: "content.action-record",
+    switch: "drop-action-content",
+    alsoFails: [],
+  },
+  {
+    check: "content.action-only",
+    switch: "action-setting-records-messages",
+    alsoFails: [],
+  },
+  {
+    check: "content.no-secrets",
+    switch: "record-token-in-content",
+    alsoFails: [],
+  },
+  {
     check: "reports.offered",
     switch: "reports-offered-200",
     alsoFails: [],

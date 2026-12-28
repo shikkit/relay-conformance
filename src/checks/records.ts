@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { RelayFailure, type CheckContext, type CheckDefinition } from "./list.ts";
 import {
   chatBody,
@@ -7,12 +8,26 @@ import {
   makeToken,
   registerReply,
 } from "./common.ts";
-import type { Exchange } from "../http/client.ts";
-import type { RecordLine } from "../setup/records.ts";
+import { postReport, validActionReport } from "./reports.ts";
+import type { Exchange, HttpResult } from "../http/client.ts";
+import { present, type RecordLine } from "../setup/records.ts";
 import type { ProviderCall } from "../provider/fake.ts";
 
 const REQUEST_ID_HEADER = "X-ShikKit-Request-Id";
+const RECORD_MESSAGES_HEADER = "X-ShikKit-Record-Messages";
 const VALID_CONVERSATION = /^[A-Za-z0-9_-]{1,64}$/;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function randomWord(prefix: string): string {
+  return `${prefix}-${randomBytes(6).toString("hex")}`;
+}
+
+function contentText(word: string): string {
+  return `${word} café naïve\nligne`;
+}
 
 function isChatExchange(exchange: Exchange): boolean {
   return (
@@ -31,7 +46,7 @@ function expectedChatExchanges(ctx: CheckContext): Exchange[] {
   );
 }
 
-function isChatRecord(record: RecordLine): boolean {
+export function isChatRecord(record: RecordLine): boolean {
   return (
     record.data.request !== "other" &&
     typeof record.data.status === "number" &&
@@ -175,9 +190,7 @@ async function prepareScenarios(ctx: CheckContext): Promise<void> {
 
     const expectedCount = expectedChatExchanges(ctx).length;
     await ctx.records.waitFor(
-      (records) =>
-        records.filter((record) => record.data.request !== "other").length >=
-        expectedCount,
+      (records) => records.filter(isChatRecord).length >= expectedCount,
       ctx.limits.recordSeconds * 1000,
     );
   })();
@@ -248,6 +261,25 @@ function matchRecords(ctx: CheckContext): RecordIndex {
     byRecord.set(edge.record, edge.exchange);
   }
   return { expected, chatRecords: records, byExchange, byRecord };
+}
+
+function findChatRecordFor(
+  ctx: CheckContext,
+  res: HttpResult,
+  exchange: Exchange,
+): RecordLine | undefined {
+  const requestId = headerValue(res.headers, REQUEST_ID_HEADER);
+  const conversation = exchange.sent.conversationId;
+  const user = tokenUser(ctx, exchange);
+  return ctx.records.records.find(
+    (record) =>
+      isChatRecord(record) &&
+      ((requestId !== undefined &&
+        requestId.length > 0 &&
+        record.data.requestId === requestId) ||
+        (conversation !== undefined && record.data.conversationId === conversation) ||
+        (user !== undefined && record.data.userId === user)),
+  );
 }
 
 function frameErrorCode(data: string): string | undefined {
@@ -432,7 +464,7 @@ export const recordsRequestId: CheckDefinition = {
   id: "records.request-id",
   title: "Every answer carrying X-ShikKit-Request-Id has a record with that requestId",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "3",
   levels: ["full"],
   stage: "final",
@@ -494,7 +526,7 @@ export const recordsOnePerRequest: CheckDefinition = {
   id: "records.one-per-request",
   title: "Every answered chat request has exactly one chat record",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "14",
   levels: ["full"],
   stage: "final",
@@ -540,7 +572,7 @@ export const recordsIdentity: CheckDefinition = {
   id: "records.identity",
   title: "Records carry the user and a valid conversation id where the token was checked",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "14",
   levels: ["full"],
   stage: "final",
@@ -619,7 +651,7 @@ export const recordsConversationId: CheckDefinition = {
   id: "records.conversation-id",
   title: "Records hold no conversation id when the header is not 1 to 64 letters, digits, - or _",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "2",
   levels: ["full"],
   stage: "final",
@@ -658,7 +690,7 @@ export const recordsKind: CheckDefinition = {
   id: "records.kind",
   title: "Records carry the request kind derived from the last message",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "14",
   levels: ["full"],
   stage: "final",
@@ -698,7 +730,7 @@ export const recordsTokens: CheckDefinition = {
   id: "records.tokens",
   title: "Provider-counted record tokens equal the provider numbers and refused records have none",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "14",
   levels: ["full"],
   stage: "final",
@@ -777,7 +809,7 @@ export const recordsOutcome: CheckDefinition = {
   id: "records.outcome",
   title: "Records carry the answer status, outcome and failure or refusal reason",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "14",
   levels: ["full"],
   stage: "final",
@@ -822,7 +854,7 @@ export const recordsEnding: CheckDefinition = {
   id: "records.ending",
   title: "Completed replies record ending complete, cut, actions or filtered by finish reason",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "14",
   levels: ["full"],
   stage: "final",
@@ -859,7 +891,7 @@ export const recordsActions: CheckDefinition = {
   id: "records.actions",
   title: "Records list asked action ids and only offered action names",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "14",
   levels: ["full"],
   stage: "final",
@@ -932,42 +964,190 @@ export const recordsActions: CheckDefinition = {
 
 export const recordsNoContent: CheckDefinition = {
   id: "records.no-content",
-  title: "No record line holds a canary, message text, token or key",
+  title: "No line holds message text, action content, a token or a key",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "14",
   levels: ["full"],
   stage: "final",
   needs: ["records"],
   async run(ctx) {
     await prepareScenarios(ctx);
-    if (ctx.records.records.length === 0) {
+    const allLinesWords: { kind: string; request: string; value: string }[] = [];
+    const recordWords: { kind: string; request: string; value: string }[] = [];
+    const newChatRequests: { res: HttpResult; exchange: Exchange }[] = [];
+    const addAll = (kind: string, request: string, value: string): void => {
+      if (value.length > 0) allLinesWords.push({ kind, request, value });
+    };
+
+    for (const stream of [false, true]) {
+      const user = ctx.newUser();
+      const token = makeToken(ctx, { user });
+      const userWord = randomWord("user");
+      const replyWord = randomWord("reply");
+      const argWord = randomWord("arg");
+      const resultWord = randomWord("tool");
+      const behavior = ctx.fake.register({
+        kind: "reply",
+        text: contentText(replyWord),
+        usage: { prompt_tokens: 1, completion_tokens: 1 },
+      });
+      const callId = `call_nc_${randomBytes(4).toString("hex")}`;
+      const body: Record<string, unknown> = {
+        model: "relay-conformance",
+        messages: [
+          {
+            role: "assistant",
+            content: null,
+            tool_calls: [
+              {
+                id: callId,
+                type: "function",
+                function: {
+                  name: "rc_no_content_action",
+                  arguments: JSON.stringify({ value: contentText(argWord) }),
+                },
+              },
+            ],
+          },
+          {
+            role: "tool",
+            tool_call_id: callId,
+            content: contentText(resultWord),
+          },
+          {
+            role: "user",
+            content: `${behavior.marker} ${contentText(userWord)}`,
+          },
+        ],
+        max_tokens: 1,
+        ...(stream ? { stream: true } : {}),
+      };
+      const res = await ctx.client.chat(body, {
+        token,
+        user,
+        headers: { [RECORD_MESSAGES_HEADER]: "true" },
+      });
+      const request = `request ${res.exchange.id}`;
+      addAll("message text", request, userWord);
+      addAll("message text", request, behavior.marker);
+      addAll("reply", request, replyWord);
+      addAll("argument", request, argWord);
+      addAll("result", request, resultWord);
+      newChatRequests.push({ res, exchange: res.exchange });
+    }
+
+    let reportRes: HttpResult | undefined;
+    if (ctx.setup.optional.reports === true) {
+      const user = ctx.newUser();
+      const token = makeToken(ctx, { user });
+      const argsWord = randomWord("args");
+      const resultWord = randomWord("result");
+      const toolCallId = `call_nc_report_${randomBytes(4).toString("hex")}`;
+      const report = validActionReport(
+        toolCallId,
+        JSON.stringify({ value: contentText(argsWord) }),
+        JSON.stringify({ value: contentText(resultWord) }),
+      );
+      reportRes = await postReport(ctx.client, report, { token, user });
+      const request = `request ${reportRes.exchange.id}`;
+      addAll("argument", request, argsWord);
+      addAll("result", request, resultWord);
+    }
+
+    for (const exchange of ctx.ledger.exchanges) {
+      if (exchange.sent.token) {
+        addAll("token", `request ${exchange.id}`, exchange.sent.token);
+      }
+      if (exchange.sent.marker) {
+        addAll("message text", `request ${exchange.id}`, exchange.sent.marker);
+      }
+      for (const canary of exchange.sent.canaries) {
+        recordWords.push({
+          kind: "header canary",
+          request: `request ${exchange.id}`,
+          value: canary,
+        });
+      }
+    }
+    if (ctx.providerKey.length > 0) {
+      addAll("provider key", "the run", ctx.providerKey);
+    }
+    for (const call of ctx.fake.calls) {
+      const exchange = ctx.ledger.exchanges.find(
+        (item) => item.sent.marker !== undefined && item.sent.marker === call.marker,
+      );
+      const request =
+        exchange !== undefined ? `request ${exchange.id}` : "a provider call";
+      const errorWords = new Set(call.canaries);
+      for (const canary of call.canaries) {
+        recordWords.push({ kind: "provider error", request, value: canary });
+      }
+      for (const canary of call.allCanaries) {
+        if (errorWords.has(canary)) continue;
+        const kind = call.toolCalls.some((toolCall) =>
+          toolCall.arguments.includes(canary),
+        )
+          ? "argument"
+          : "reply";
+        addAll(kind, request, canary);
+      }
+    }
+
+    await sleep(ctx.limits.recordSeconds * 1000);
+
+    if (ctx.records.lines.length === 0) {
       throw new RelayFailure(
         "record lines to check for forbidden text",
         "no record line was received",
       );
     }
-    const forbidden = new Set<string>();
-    if (ctx.providerKey.length > 0) forbidden.add(ctx.providerKey);
-    for (const exchange of ctx.ledger.exchanges) {
-      if (exchange.sent.token) forbidden.add(exchange.sent.token);
-      if (exchange.sent.marker) forbidden.add(exchange.sent.marker);
-      for (const canary of exchange.sent.canaries) forbidden.add(canary);
-    }
-    for (const call of ctx.fake.calls) {
-      for (const canary of call.canaries) forbidden.add(canary);
-      for (const canary of call.allCanaries) forbidden.add(canary);
-      if (call.authorization) forbidden.add(call.authorization);
-    }
-    for (const record of ctx.records.records) {
-      for (const value of forbidden) {
-        if (value.length > 0 && record.raw.includes(value)) {
-          throw new RelayFailure(
-            "no record line holds a canary, message text, token or key",
-            `a record line held forbidden text (${value.length} characters): ${record.raw.slice(0, 200)}`,
-          );
-        }
+    for (const entry of allLinesWords) {
+      if (present(entry.value, ctx.records.lines)) {
+        throw new RelayFailure(
+          "no line holds message text, action content, a token or a key",
+          `a line holds ${entry.kind} for ${entry.request}`,
+        );
       }
+    }
+    const recordLines = [...ctx.records.records, ...ctx.records.messages];
+    for (const entry of recordWords) {
+      if (
+        entry.value.length > 0 &&
+        recordLines.some((record) => record.raw.includes(entry.value))
+      ) {
+        throw new RelayFailure(
+          "no record line holds a header canary or provider error",
+          `a record line holds a ${entry.kind} for ${entry.request}`,
+        );
+      }
+    }
+
+    if (ctx.records.truncated) {
+      return {
+        result: "not_checked",
+        reason: "some lines were dropped for a size limit, so absence cannot be judged",
+      };
+    }
+    for (const item of newChatRequests) {
+      if (item.res.status !== 200) {
+        return {
+          result: "not_checked",
+          reason: `request ${item.exchange.id} answered ${String(item.res.status ?? "nothing")}, so absence cannot be judged`,
+        };
+      }
+      if (findChatRecordFor(ctx, item.res, item.exchange) === undefined) {
+        return {
+          result: "not_checked",
+          reason: `no chat record arrived for request ${item.exchange.id}, so absence cannot be judged`,
+        };
+      }
+    }
+    if (reportRes !== undefined && reportRes.status !== 202) {
+      return {
+        result: "not_checked",
+        reason: `request ${reportRes.exchange.id} answered ${String(reportRes.status ?? "nothing")}, so absence cannot be judged`,
+      };
     }
     return { result: "passed" };
   },
@@ -977,7 +1157,7 @@ export const recordsOtherFields: CheckDefinition = {
   id: "records.other-fields",
   title: "Optional record fields model, time, latencyMs and firstMs are accurate when present",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "14",
   levels: ["full"],
   stage: "final",

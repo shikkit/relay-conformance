@@ -26,6 +26,60 @@
       },
       "baseUrl": "http://127.0.0.1:{port}/x/v1"
     },
+    "messages_on": {
+      "command": "../.relay/server",
+      "args": [],
+      "env": {
+        "AUTH_MODE": "jwks",
+        "JWKS_URL": "{jwksUrl}",
+        "JWT_ISSUER": "{issuer}",
+        "JWT_AUDIENCE": "{audience}",
+        "UPSTREAM_BASE_URL": "{providerUrl}",
+        "PROVIDER_API_KEY": "{providerKey}",
+        "MODEL": "relay-conformance",
+        "PORT": "{port}",
+        "BASE_PATH": "/x/v1",
+        "LIMIT_TOKENS": "100",
+        "MAX_OUTPUT_TOKENS": "64",
+        "MAX_REQUEST_BYTES": "32768",
+        "MAX_CONCURRENT_PER_USER": "2",
+        "TURN_GRACE_CALLS": "4",
+        "TURN_GRACE_SECONDS": "4",
+        "UPSTREAM_TIMEOUT_SECONDS": "2",
+        "STREAM_IDLE_TIMEOUT_SECONDS": "2",
+        "CORS_ALLOWED_ORIGINS": "{origin}",
+        "ACTIONS_OFF": "pay",
+        "LOG_MESSAGES": "on"
+      },
+      "baseUrl": "http://127.0.0.1:{port}/x/v1"
+    },
+    "action_content_on": {
+      "command": "../.relay/server",
+      "args": [],
+      "env": {
+        "AUTH_MODE": "jwks",
+        "JWKS_URL": "{jwksUrl}",
+        "JWT_ISSUER": "{issuer}",
+        "JWT_AUDIENCE": "{audience}",
+        "UPSTREAM_BASE_URL": "{providerUrl}",
+        "PROVIDER_API_KEY": "{providerKey}",
+        "MODEL": "relay-conformance",
+        "PORT": "{port}",
+        "BASE_PATH": "/x/v1",
+        "LIMIT_TOKENS": "100",
+        "MAX_OUTPUT_TOKENS": "64",
+        "MAX_REQUEST_BYTES": "4096",
+        "MAX_CONCURRENT_PER_USER": "2",
+        "TURN_GRACE_CALLS": "4",
+        "TURN_GRACE_SECONDS": "4",
+        "UPSTREAM_TIMEOUT_SECONDS": "2",
+        "STREAM_IDLE_TIMEOUT_SECONDS": "2",
+        "CORS_ALLOWED_ORIGINS": "{origin}",
+        "ACTIONS_OFF": "pay",
+        "LOG_ACTION_CONTENT": "on"
+      },
+      "baseUrl": "http://127.0.0.1:{port}/x/v1"
+    },
     "switched_off": {
       "command": "../.relay/server",
       "args": [],
@@ -129,6 +183,8 @@
     "admittedUsers": true,
     "interactions": false,
     "tenantLimits": false,
-    "requestId": true
+    "requestId": true,
+    "recordedMessages": true,
+    "recordedActionContent": true
   }
 }

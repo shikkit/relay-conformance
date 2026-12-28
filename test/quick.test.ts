@@ -564,6 +564,65 @@ test("quick sends at most 9 requests and at most 2 to the model, even when bad t
   }
 });
 
+test("quick lists the nine new content rules as not_checked and sends the same nine requests", async () => {
+  const secret = makeSecret();
+  const token = signToken(secret);
+  const server = await startTestServer((req, res, body) => {
+    if ((req.method ?? "GET") === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    if (req.url === "/x/v1/events" || req.url === "/x/v1/allowances") {
+      sendErrorJson(res, 401, "unauthenticated");
+      return;
+    }
+    if (req.url === "/x/v1/chat/completions" && req.method === "POST") {
+      if (req.headers.authorization !== `Bearer ${token}`) {
+        sendErrorJson(res, 401, "unauthenticated");
+        return;
+      }
+      let parsed: { stream?: unknown } = {};
+      try {
+        parsed = JSON.parse(body) as { stream?: unknown };
+      } catch {
+        parsed = {};
+      }
+      if (parsed.stream === true) sendSseReply(res);
+      else sendJsonReply(res);
+      return;
+    }
+    sendErrorJson(res, 404, "not_found");
+  });
+  try {
+    const result = await invokeQuick([`${server.baseUrl}/x/v1`, "--accept-cost"], { token });
+    assert.ok(result.report, `no report; screen:\n${result.screen}`);
+    const report: ReportData = result.report;
+    const newContentRules = [
+      "content.message-text",
+      "content.message-permission",
+      "content.message-scope",
+      "content.message-cut",
+      "content.message-called",
+      "content.message-only",
+      "content.action-record",
+      "content.action-only",
+      "content.no-secrets",
+    ];
+    for (const id of newContentRules) {
+      const item: ReportData["results"][number] | undefined = report.results.find(
+        (entry) => entry.id === id,
+      );
+      assert.ok(item, `missing result for ${id}`);
+      assert.equal(item.result, "not_checked", `${id} should be not_checked`);
+      assert.match(item.reason, /needs the full level/, `${id}: ${item.reason}`);
+    }
+    assert.equal(server.requests.length, 9, `saw ${server.requests.length} requests`);
+  } finally {
+    await server.close();
+  }
+});
+
 test("quick ends against a never-answering relay and lists the rules it did not check", async () => {
   const server = await startTestServer(() => {
     // Never answer.

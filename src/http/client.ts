@@ -120,6 +120,9 @@ export interface HttpResult {
 
 const MARKER_RE = /\[\[rc:[0-9a-f]{16}\]\]/;
 
+const httpAgent = new http.Agent({ keepAlive: false });
+const httpsAgent = new https.Agent({ keepAlive: false });
+
 export function freshConversationId(): string {
   return `conv-${randomBytes(8).toString("hex")}`;
 }
@@ -380,9 +383,10 @@ export class HttpClient {
     const onSignalAbort = (): void => triggerAbort(true);
 
     const mod = fullUrl.protocol === "https:" ? https : http;
+    const agent = fullUrl.protocol === "https:" ? httpsAgent : httpAgent;
     const req = mod.request(
       fullUrl,
-      { method, headers },
+      { method, headers, agent },
       (res) => {
         response = res;
         status = res.statusCode ?? 0;

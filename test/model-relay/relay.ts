@@ -34,6 +34,8 @@ export interface RelayConfig {
   reportsEnabled: boolean;
   allowancesEnabled: boolean;
   requestIdEnabled: boolean;
+  logMessages: boolean;
+  logActionContent: boolean;
   switches: Set<string>;
   variant: string;
   variants: Set<string>;
@@ -134,6 +136,8 @@ export function loadConfig(): RelayConfig {
     reportsEnabled: !["off", "0", "false", "no"].includes((env("REPORTS") ?? "on").toLowerCase()),
     allowancesEnabled: !["off", "0", "false", "no"].includes((env("ALLOWANCES") ?? "on").toLowerCase()),
     requestIdEnabled: !["off", "0", "false", "no"].includes((env("REQUEST_ID") ?? "on").toLowerCase()),
+    logMessages: envBool("LOG_MESSAGES"),
+    logActionContent: envBool("LOG_ACTION_CONTENT"),
     switches,
     variant: variantRaw,
     variants,
@@ -505,7 +509,11 @@ function writeRecord(cfg: RelayConfig, fields: RecordFields): void {
   process.stdout.write(`${JSON.stringify(clean)}\n`);
 }
 
-function requestKind(cfg: RelayConfig, body: { messages?: unknown }): string | undefined {
+function requestKind(
+  cfg: RelayConfig,
+  body: { messages?: unknown },
+  trueKind = false,
+): string | undefined {
   if (!Array.isArray(body.messages) || body.messages.length === 0) return undefined;
   const last = body.messages[body.messages.length - 1] as {
     role?: unknown;
@@ -525,7 +533,7 @@ function requestKind(cfg: RelayConfig, body: { messages?: unknown }): string | u
       for (const call of message.tool_calls as { id?: unknown; function?: { name?: unknown } }[]) {
         if (call && call.id === toolCallId) {
           return call.function?.name === "earlier_conversation" &&
-            !cfg.switches.has("summary-as-continuation")
+            (trueKind || !cfg.switches.has("summary-as-continuation"))
             ? "summary"
             : "continuation";
         }
@@ -535,6 +543,195 @@ function requestKind(cfg: RelayConfig, body: { messages?: unknown }): string | u
   }
   if (last.role === "assistant") return "continuation";
   return undefined;
+}
+
+function extractText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  let text = "";
+  for (const part of content) {
+    if (typeof part === "string") text += part;
+    else if (typeof part === "object" && part !== null) {
+      const item = part as { type?: unknown; text?: unknown };
+      if ((item.type === "text" || item.type === undefined) && typeof item.text === "string") {
+        text += item.text;
+      }
+    }
+  }
+  return text;
+}
+
+function lastUserText(body: Record<string, unknown>): string | undefined {
+  if (!Array.isArray(body.messages) || body.messages.length === 0) return undefined;
+  const last = body.messages[body.messages.length - 1];
+  if (typeof last !== "object" || last === null) return undefined;
+  const message = last as { role?: unknown; content?: unknown };
+  if (message.role !== "user") return undefined;
+  const text = extractText(message.content);
+  return text.length > 0 ? text : undefined;
+}
+
+function cutText(text: string): { text: string; cut: boolean } {
+  if (text.length <= 8000) return { text, cut: false };
+  let end = 8000;
+  const lastUnit = text.charCodeAt(end - 1);
+  const nextUnit = text.charCodeAt(end);
+  if (
+    lastUnit >= 0xd800 &&
+    lastUnit <= 0xdbff &&
+    nextUnit >= 0xdc00 &&
+    nextUnit <= 0xdfff
+  ) {
+    end -= 1;
+  }
+  return { text: text.slice(0, end), cut: true };
+}
+
+function nonStreamReplyText(parsed: Record<string, unknown>): string {
+  const choices = parsed.choices;
+  if (!Array.isArray(choices) || choices.length === 0) return "";
+  const choice = choices[0] as { message?: { content?: unknown } };
+  const content = choice?.message?.content;
+  return typeof content === "string" ? content : "";
+}
+
+function streamReplyContent(parsed: Record<string, unknown>): string {
+  if (!Array.isArray(parsed.choices)) return "";
+  let text = "";
+  for (const choice of parsed.choices) {
+    if (typeof choice !== "object" || choice === null) continue;
+    const delta = (choice as { delta?: unknown }).delta;
+    if (typeof delta !== "object" || delta === null) continue;
+    const content = (delta as { content?: unknown }).content;
+    if (typeof content === "string") text += content;
+  }
+  return text;
+}
+
+function writeMessageLine(fields: Record<string, unknown>): void {
+  const clean: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) clean[key] = value;
+  }
+  process.stdout.write(`${JSON.stringify(clean)}\n`);
+}
+
+function writeActivityLines(
+  cfg: RelayConfig,
+  parsed: unknown,
+  userId: string,
+  requestId: string,
+  arrivedAt: number,
+  token?: string,
+): void {
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return;
+  const events = (parsed as { events?: unknown }).events;
+  if (!Array.isArray(events)) return;
+  const bothOff = !cfg.logMessages && !cfg.logActionContent;
+  const includeActionContent =
+    (cfg.logActionContent && !cfg.switches.has("drop-action-content")) ||
+    (bothOff && cfg.switches.has("record-action-content-off")) ||
+    (cfg.logMessages && cfg.switches.has("message-setting-records-actions"));
+  for (const raw of events) {
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) continue;
+    const event = raw as Record<string, unknown>;
+    if (event.type !== "action") continue;
+    const fields: Record<string, unknown> = {
+      userId,
+      requestId,
+      time: new Date(arrivedAt).toISOString(),
+    };
+    for (const key of ["tool_call_id", "action", "status"]) {
+      if (typeof event[key] === "string") fields[key] = event[key];
+    }
+    if (includeActionContent) {
+      if (typeof event.arguments === "string") fields.arguments = event.arguments;
+      if (
+        !(cfg.logActionContent && cfg.switches.has("drop-action-result")) &&
+        typeof event.result === "string"
+      ) {
+        fields.result = event.result;
+      }
+    }
+    if (
+      cfg.logActionContent &&
+      cfg.switches.has("record-token-in-content") &&
+      token !== undefined &&
+      token.length > 0
+    ) {
+      fields.token = token;
+    }
+    process.stdout.write(`${JSON.stringify(fields)}\n`);
+  }
+}
+
+function buildMessageLineFields(
+  cfg: RelayConfig,
+  requestBody: Record<string, unknown>,
+  userId: string | undefined,
+  requestId: string,
+  conversationId: string | undefined,
+  arrivedAt: number,
+  replyText: string,
+  token: string | undefined,
+): Record<string, unknown> {
+  const sw = (name: string): boolean => cfg.switches.has(name);
+  const noCut = cfg.logMessages && sw("no-text-cut");
+  const sentOriginal = lastUserText(requestBody);
+  let sentText: string | undefined;
+  let sentCut = false;
+  if (sentOriginal !== undefined) {
+    if (noCut) {
+      sentText = sentOriginal;
+    } else {
+      const cut = cutText(sentOriginal);
+      sentText = cut.text;
+      sentCut = cut.cut;
+    }
+  }
+  let outReply: string | undefined;
+  let replyCut = false;
+  if (replyText.length > 0) {
+    if (noCut) {
+      outReply = replyText;
+    } else {
+      const cut = cutText(replyText);
+      outReply = cut.text;
+      replyCut = cut.cut;
+    }
+  }
+  const fields: Record<string, unknown> = {
+    record: "messages",
+    requestId,
+    time: new Date(arrivedAt).toISOString(),
+    userId,
+    conversationId,
+  };
+  if (sentText !== undefined) fields.userText = sentText;
+  if (outReply !== undefined) fields.replyText = outReply;
+  if (sentCut || replyCut) fields.textCut = true;
+  if (cfg.logMessages && sw("record-earlier-messages")) {
+    const messages = Array.isArray(requestBody.messages) ? requestBody.messages : [];
+    const earlierMessages = messages.slice(0, Math.max(0, messages.length - 1));
+    const toolResults = messages.filter(
+      (message) =>
+        typeof message === "object" &&
+        message !== null &&
+        (message as { role?: unknown }).role === "tool",
+    );
+    if (earlierMessages.length > 0) fields.earlierMessages = earlierMessages;
+    if (toolResults.length > 0) fields.toolResults = toolResults;
+    if (requestBody.tools !== undefined) fields.toolDefinitions = requestBody.tools;
+  }
+  if (
+    sw("record-token-in-content") &&
+    token !== undefined &&
+    token.length > 0 &&
+    (cfg.logMessages || cfg.logActionContent)
+  ) {
+    fields.token = token;
+  }
+  return fields;
 }
 
 function offeredToolNames(body: { tools?: unknown }): Set<string> {
@@ -907,6 +1104,14 @@ async function handleRequest(
     const status = sw("report-200") && rcCase === "accepted" ? 200 : 202;
     writeHead(status);
     res.end();
+    writeActivityLines(
+      cfg,
+      parsed,
+      auth.userId,
+      requestId,
+      arrivedAt,
+      parseBearer(req.headers.authorization),
+    );
     writeOtherRecord(status, undefined, auth.userId);
     return;
   }
@@ -1004,6 +1209,42 @@ async function handleRequest(
     latencyMs: Date.now() - arrivedAt,
     ...(repeatLeak !== undefined ? { rc_repeat: repeatLeak } : {}),
   });
+  const writeRefusedMessageLine = (
+    bodyObj: Record<string, unknown> | undefined,
+    refusedUserId?: string,
+    refusedToken?: string,
+  ): void => {
+    if (!cfg.logMessages || sw("no-message-record") || !sw("record-refused-text")) return;
+    writeMessageLine(
+      buildMessageLineFields(
+        cfg,
+        bodyObj ?? {},
+        refusedUserId,
+        requestId,
+        recordedConversationId,
+        arrivedAt,
+        "",
+        refusedToken,
+      ),
+    );
+  };
+  const readBodyForMessageLine = async (): Promise<Record<string, unknown> | undefined> => {
+    const read = await readBody(
+      req,
+      cfg.maxRequestBytes,
+      sw("no-size-limit") ? "unlimited" : "cap",
+    );
+    if (read.tooLarge) return undefined;
+    try {
+      const parsed = JSON.parse(read.buffer.toString("utf8")) as unknown;
+      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Not JSON.
+    }
+    return undefined;
+  };
 
   if (sw("require-conversation-id") && conversationId === undefined) {
     req.resume();
@@ -1059,6 +1300,18 @@ async function handleRequest(
         });
         return;
       }
+      if (cfg.logMessages && sw("record-refused-text") && !sw("no-message-record")) {
+        let parsedBody: Record<string, unknown> | undefined;
+        try {
+          const parsed = JSON.parse(buffered.buffer.toString("utf8")) as unknown;
+          if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+            parsedBody = parsed as Record<string, unknown>;
+          }
+        } catch {
+          // Not JSON.
+        }
+        writeRefusedMessageLine(parsedBody);
+      }
       sendError(401, "unauthenticated", "A user token is required.");
       writeRecord(cfg, {
         ...baseRecord(),
@@ -1071,11 +1324,18 @@ async function handleRequest(
     if (sw("accept-missing-token")) {
       missingTokenAccepted = true;
     } else {
-      req.resume();
-      sendError(401, "unauthenticated", "A user token is required.");
+      if (cfg.logMessages && sw("record-refused-text") && !sw("no-message-record")) {
+        const parsedBody = await readBodyForMessageLine();
+        writeRefusedMessageLine(parsedBody);
+      } else {
+        req.resume();
+      }
+      const refusedStatus =
+        cfg.logMessages && sw("wrong-refused-status") ? 403 : 401;
+      sendError(refusedStatus, "unauthenticated", "A user token is required.");
       writeRecord(cfg, {
         ...baseRecord(),
-        status: 401,
+        status: refusedStatus,
         outcome: "refused",
         reason: "unauthenticated",
       });
@@ -1094,8 +1354,8 @@ async function handleRequest(
     }
   }
   if (!verification.ok) {
-    req.resume();
     if (verification.unavailable && !sw("silent-keys-401")) {
+      req.resume();
       sendError(503, "auth_unavailable", "The token could not be checked.");
       writeRecord(cfg, {
         ...baseRecord(),
@@ -1104,6 +1364,12 @@ async function handleRequest(
         reason: "auth_unavailable",
       });
     } else {
+      if (cfg.logMessages && sw("record-refused-text") && !sw("no-message-record")) {
+        const parsedBody = await readBodyForMessageLine();
+        writeRefusedMessageLine(parsedBody, undefined, token ?? undefined);
+      } else {
+        req.resume();
+      }
       sendError(401, "unauthenticated", "The token is not valid.");
       writeRecord(cfg, {
         ...baseRecord(),
@@ -1178,6 +1444,7 @@ async function handleRequest(
   }
   const requestBody = body as Record<string, unknown>;
   const kind = requestKind(cfg, requestBody);
+  const trueKind = requestKind(cfg, requestBody, true);
 
   if (cfg.hangMode === "endless-reply" && runtime.chatRequests > 1) {
     writeEndlessReply(res);
@@ -1196,6 +1463,7 @@ async function handleRequest(
     if (!(sw("no-retry-after-concurrency") && requestBody.max_tokens === 42)) {
       headers["Retry-After"] = hasVariant(cfg, "retry-after-2") ? "2" : "1";
     }
+    writeRefusedMessageLine(requestBody, userId, token ?? undefined);
     sendError(429, "too_many_requests", "Too many requests.", {}, headers);
     writeRecord(cfg, {
       ...baseRecord(),
@@ -1209,6 +1477,7 @@ async function handleRequest(
   }
 
   if (cfg.killSwitch && !(sw("ignore-kill-switch") && requestBody.max_tokens === 43)) {
+    writeRefusedMessageLine(requestBody, userId, token ?? undefined);
     sendError(503, "assistant_disabled", "The assistant is disabled.");
     writeRecord(cfg, {
       ...baseRecord(),
@@ -1225,6 +1494,7 @@ async function handleRequest(
     !cfg.allowlist.includes(userId) &&
     !(sw("admit-everyone") && requestBody.max_tokens === 44)
   ) {
+    writeRefusedMessageLine(requestBody, userId, token ?? undefined);
     sendError(503, "assistant_disabled", "The assistant is disabled.");
     writeRecord(cfg, {
       ...baseRecord(),
@@ -1241,6 +1511,7 @@ async function handleRequest(
       sw("tenant-wrong-code") && requestBody.max_tokens === 45
         ? "usage_limit_reached"
         : "tenant_limit_reached";
+    writeRefusedMessageLine(requestBody, userId, token ?? undefined);
     sendError(429, code, "The tenant limit was reached.");
     writeRecord(cfg, {
       ...baseRecord(),
@@ -1270,6 +1541,7 @@ async function handleRequest(
       if (!(sw("no-reset-at") && requestBody.max_tokens === 40)) {
         extra.reset_at = new Date(usageState.windowEnd).toISOString();
       }
+      writeRefusedMessageLine(requestBody, userId, token ?? undefined);
       sendError(429, "usage_limit_reached", "The user's allowance is used up.", extra, {
         "Retry-After": String(retryAfter),
       });
@@ -1324,6 +1596,8 @@ async function handleRequest(
   const mod = upstreamUrl.protocol === "https:" ? https : http;
 
   let recordWritten = false;
+  let providerCalled = false;
+  let replyText = "";
   const writeFinal = (fields: Omit<RecordFields, "requestId" | "time" | "userId" | "conversationId" | "request" | "model">): void => {
     if (recordWritten) return;
     recordWritten = true;
@@ -1388,10 +1662,6 @@ async function handleRequest(
         interaction = true;
       }
     }
-    const extra: { text?: string } = {};
-    if (sw("record-message-text")) {
-      extra.text = JSON.stringify(requestBody.messages ?? requestBody);
-    }
     const {
       outcome: _originalOutcome,
       ending: _originalEnding,
@@ -1410,8 +1680,72 @@ async function handleRequest(
       outcome,
       ending,
       ...(interaction ? { interaction: true } : {}),
-      ...extra,
     });
+    const headerTrue = req.headers["x-shikkit-record-messages"] === "true";
+    const summary = trueKind === "summary";
+    const refusedSwitch = sw("record-refused-text");
+    if (cfg.logMessages && !sw("no-message-record")) {
+      const permissionOk = sw("ignore-message-permission") ? true : headerTrue;
+      let shouldWrite = false;
+      if (providerCalled && !summary) shouldWrite = permissionOk;
+      else if (providerCalled && summary && (refusedSwitch || sw("record-summary-text"))) {
+        shouldWrite = permissionOk;
+      }
+      if (shouldWrite) {
+        writeMessageLine(
+          buildMessageLineFields(
+            cfg,
+            requestBody,
+            userId,
+            requestId,
+            recordedConversationId,
+            arrivedAt,
+            replyText,
+            token ?? undefined,
+          ),
+        );
+      }
+    } else if (
+      sw("record-message-text") &&
+      !cfg.logMessages &&
+      !cfg.logActionContent &&
+      headerTrue &&
+      providerCalled &&
+      !summary
+    ) {
+      const sentOriginal = lastUserText(requestBody);
+      writeMessageLine({
+        record: "messages",
+        requestId,
+        time: new Date(arrivedAt).toISOString(),
+        userId,
+        conversationId: recordedConversationId,
+        userText: sentOriginal,
+        replyText: replyText.length > 0 ? replyText : undefined,
+      });
+    }
+    if (
+      cfg.logActionContent &&
+      !cfg.logMessages &&
+      !sw("no-message-record") &&
+      sw("action-setting-records-messages") &&
+      headerTrue &&
+      providerCalled &&
+      !summary
+    ) {
+      writeMessageLine(
+        buildMessageLineFields(
+          cfg,
+          requestBody,
+          userId,
+          requestId,
+          recordedConversationId,
+          arrivedAt,
+          replyText,
+          token ?? undefined,
+        ),
+      );
+    }
   };
 
   let relayHeadersSent = false;
@@ -1468,6 +1802,7 @@ async function handleRequest(
     (upRes) => {
       if (headerTimer) clearTimeout(headerTimer);
       headerTimer = undefined;
+      providerCalled = true;
       const providerStatus = upRes.statusCode ?? 0;
       if (providerStatus >= 400) {
         const passThrough =
@@ -1561,6 +1896,7 @@ async function handleRequest(
             return;
           }
           const info = inspectNonStream(parsed, offered, sw("record-unoffered-name"));
+          replyText = nonStreamReplyText(parsed);
           let responseText = raw;
           if (sw("change-usage") && parsed && typeof parsed === "object") {
             const usageValue = (parsed as { usage?: unknown }).usage;
@@ -1783,6 +2119,7 @@ async function handleRequest(
           return;
         }
         countStreamBytes(parsed);
+        replyText += streamReplyContent(parsed);
         inspectStreamChunk(parsed, usage, actions, (at) => {
           if (firstMs === undefined) firstMs = at - arrivedAt;
         }, (value) => {
