@@ -81,7 +81,9 @@ The full level is configured by one JSON file. The complete working example for 
     "admittedUsers": true,
     "interactions": false,
     "tenantLimits": false,
-    "requestId": true
+    "requestId": true,
+    "recordedMessages": true,
+    "recordedActionContent": true
   },
   "origin": "https://app.example",
   "limits": {
@@ -95,7 +97,7 @@ The full level is configured by one JSON file. The complete working example for 
 ```
 
 - An arrangement is either `{ "baseUrl" }` alone (the relay already runs) or `{ "command", "args", "env", "baseUrl" }`. `command` is relative to the setup file's folder, which is also the child's working directory.
-- Arrangements are `main`, `switched_off` (kill switch active), `admitted_users` (only `{admittedUser}` is admitted), `silent_keys` (uses `{silentJwksUrl}`), and optional `tenant_at_limit`.
+- Arrangements are `main`, `switched_off` (kill switch active), `admitted_users` (only `{admittedUser}` is admitted), `silent_keys` (uses `{silentJwksUrl}`), and optional `tenant_at_limit`, `messages_on` and `action_content_on`. `messages_on` has the message-recording setting on and the action-content setting off, and must accept at least 32768 request bytes because the cut checks send long messages. `action_content_on` has the action-content setting on and the message-recording setting off.
 - `tokens` defaults to `keyset` with issuer `https://relay-conformance.invalid`, audience `relay-conformance` and user claim `sub`. `claims` may not override `exp`, `nbf`, `iat` or the user claim. `shared_secret` needs arrangements that start a relay. The suite then signs tokens with HS256, and `{sharedSecret}` is the key in base64url: the relay must decode it and use the 32 bytes, not the text.
 - Placeholders filled per arrangement: `{port}`, `{providerUrl}`, `{providerKey}`, `{jwksUrl}`, `{silentJwksUrl}`, `{issuer}`, `{audience}`, `{sharedSecret}`, `{origin}`, `{admittedUser}`.
 - Unknown keys, wrong types or an unreadable file stop the run before any request (exit `2`).
@@ -103,21 +105,27 @@ The full level is configured by one JSON file. The complete working example for 
 
 ## Records
 
-The contract gives record field names and meanings but no storage format. The suite's own form is one JSON object per line on the relay's stdout (`"records": { "from": "stdout" }`) or in a file (`{ "from": "file", "path": "..." }`). Lines added to a file only after the run started are read. A line that does not parse, or is not an object with at least one of `status`, `outcome`, `userId`, `requestId` or `request`, is ignored. A record with `"request": "other"` is not a chat record. The field names are those of contract section 14; `interactionField` names the field that says a request opened an interaction.
+The contract gives record field names and meanings but no storage format. The suite's own form is one JSON object per line on the relay's stdout (`"records": { "from": "stdout" }`) or in a file (`{ "from": "file", "path": "..." }`). Lines added to a file only after the run started are read. A line that does not parse, or is not an object with at least one of `status`, `outcome`, `userId`, `requestId` or `request`, is not used as a request record. A record with `"request": "other"` is not a chat record. The field names of a request record are those of contract section 14; `interactionField` names the field that says a request opened an interaction.
+
+A record of message text is a JSON line with `"record": "messages"` and the contract's fields `requestId`, `userText`, `replyText` and `textCut` when either text was cut. The suite never counts it as a request record or matches it as a chat record. A record of an action is an activity line whose top level carries `arguments` and `result` and the action's `tool_call_id` or `id`.
+
+Every non-empty line the relay writes is searched for content, whether or not it is a recognised record: the raw line and every decoded string value and key of the parsed JSON are checked, so escaped text is found too. Lines that are not records count against their own total, not against the record total. A line over the size limit or past the total limit is dropped, and then the rules that judge absence are `not checked`.
 
 A relay without records cannot be `conformant`: the rules that need records are `not checked`.
 
 ## Optional features
 
-These features are optional: browser origins (`cors`), activity reports (`reports`), switched-off actions (`actionsOff`), turn grace (`turnGrace`), the admitted-users list (`admittedUsers`), interaction counting (`interactions`), tenant limits (`tenantLimits`) and the request-id header (`requestId`). Everything else must be checked for `conformant`.
+These features are optional: browser origins (`cors`), activity reports (`reports`), switched-off actions (`actionsOff`), turn grace (`turnGrace`), the admitted-users list (`admittedUsers`), interaction counting (`interactions`), tenant limits (`tenantLimits`), the request-id header (`requestId`), recorded message text (`recordedMessages`) and recorded action content (`recordedActionContent`). Everything else must be checked for `conformant`.
 
 In the setup file, `true` means the feature is checked, `false` means its rules are `not offered` (after the not-offered probe where there is one), and leaving it out means its rules are `not checked`. A shared-secret relay reports the four key-set rules as `not offered`.
+
+`recordedMessages: true` needs the `messages_on` arrangement. `recordedActionContent: true` needs the `action_content_on` arrangement and `reports: true`, because action content reaches a relay only in an activity report. Asking for `true` without these is a setup error (exit `2`), before any request is sent. With either setting off, `records.no-content` still checks that no message, reply, argument or result is in the records.
 
 ## Rule table
 
 | Rule | Contract | Section | Levels | Optional | What it checks |
 |---|---|---|---|---|---|
-| `endpoint.chat` | wire.relay 1.10.1 | §1 | full | must-check | The endpoint answers a chat request at the declared base path |
+| `endpoint.chat` | wire.relay 1.11.1 | §1 | full | must-check | The endpoint answers a chat request at the declared base path |
 | `auth.missing-token` | auth.relay 1.4.0 | §2 | full, quick | must-check | A request without a token gets 401 unauthenticated |
 | `auth.not-a-token` | auth.relay 1.4.0 | §2 | full, quick | must-check | A bearer value that is not a token gets 401 unauthenticated |
 | `auth.wrong-signature` | auth.relay 1.4.0 | §2 | full, quick | must-check | A token signed by another key gets 401 unauthenticated |
@@ -129,69 +137,78 @@ In the setup file, `true` means the feature is checked, `false` means its rules 
 | `auth.audience` | auth.relay 1.4.0 | §2 | full | must-check | A token gets 401 unauthenticated unless its audience names the relay |
 | `auth.unusable-key` | auth.relay 1.4.0 | §2 | full | must-check | An unusable key in the key set does not stop verification with the other keys |
 | `auth.key-server-silent` | auth.relay 1.4.0 | §2 | full | must-check | A silent key server gives 503 auth_unavailable within the key wait limit, then the next request works |
-| `errors.shape` | wire.relay 1.10.1 | §4 | full, quick | must-check | Every error answer on chat/completions uses the error body shape with text fields |
-| `errors.invalid-request` | wire.relay 1.10.1 | §4 | full | must-check | A body that is not JSON gets 400 invalid_request without a provider call |
-| `errors.no-secrets` | wire.relay 1.10.1 | §4 | full, quick | must-check | No error body or stream error frame holds a token, the provider key or a suite address |
-| `limits.request-size` | wire.relay 1.10.1 | §4 | full | must-check | A complete request larger than the declared limit gets 413 request_too_large |
-| `limits.refuse-before-body-size` | wire.relay 1.10.1 | §4 | full | must-check | A declared oversized body is refused with 413 before the whole body is read |
-| `limits.refuse-before-body-auth` | wire.relay 1.10.1 | §4 | full | must-check | A request without a token is refused before the body is read |
-| `forward.no-user-token` | wire.relay 1.10.1 | §2 | full | must-check | The user token is not forwarded to the provider |
-| `forward.no-conversation-id` | wire.relay 1.10.1 | §2 | full | must-check | The conversation id is not forwarded to the provider |
-| `forward.max-tokens` | wire.relay 1.10.1 | §2 | full | must-check | max_tokens is clamped to the relay's ceiling |
-| `forward.fields` | wire.relay 1.10.1 | §2 | full | must-check | Messages, tools, tool_choice and temperature reach the provider unchanged |
-| `request.required-headers` | wire.relay 1.10.1 | §9 | full | must-check | A chat request with only Authorization and Content-Type gets 200 |
-| `reply.json` | wire.relay 1.10.1 | §3 | full, quick | must-check | A non-streamed reply relays the text and usage numbers |
-| `reply.stream` | wire.relay 1.10.1 | §3 | full, quick | must-check | A streamed reply relays text, a usage chunk and a final [DONE] |
-| `reply.stream-incremental` | wire.relay 1.10.1 | §3 | full | must-check | A streamed reply arrives incrementally rather than buffered |
-| `reply.stream-crlf` | wire.relay 1.10.1 | §3 | full | must-check | A provider stream with CRLF line endings is relayed like LF |
-| `stream.provider-error` | wire.relay 1.10.1 | §5 | full | must-check | A provider error inside a stream becomes the relay's own upstream_unavailable frame |
-| `stream.broken` | wire.relay 1.10.1 | §5 | full | must-check | A provider stream that breaks off ends with the relay's upstream_unavailable frame |
-| `stream.silent` | wire.relay 1.10.1 | §5 | full | must-check | A silent provider stream gets an upstream_unavailable frame within the silence limit and its call is closed |
-| `upstream.rate-limited` | wire.relay 1.10.1 | §4 | full | must-check | A provider 429 becomes 503 upstream_unavailable without the provider error text |
-| `upstream.server-error` | wire.relay 1.10.1 | §4 | full | must-check | A provider 500 becomes 503 upstream_unavailable without the provider key or error text |
-| `upstream.error-in-200` | wire.relay 1.10.1 | §4 | full | must-check | A non-streamed provider 200 carrying an error object becomes 503 upstream_unavailable |
-| `upstream.timeout` | wire.relay 1.10.1 | §7 | full | must-check | A provider timeout gives 503 within the provider timeout, closes the provider call and frees the slot |
-| `limits.per-user` | wire.relay 1.10.1 | §7 | full | must-check | A per-user limit refuses the next request with usage_limit_reached, reset_at and Retry-After |
-| `limits.turn-grace` | wire.relay 1.10.1 | §7 | full | turnGrace | Turn grace admits a bounded number of tool results within its seconds and is renewed by a new user message |
-| `limits.concurrency` | wire.relay 1.10.1 | §7 | full | must-check | A request above the concurrency limit gets 429 too_many_requests with Retry-After |
-| `limits.kill-switch` | wire.relay 1.10.1 | §7 | full | must-check | While the kill switch is active, a chat request gets 503 assistant_disabled with no provider call |
-| `limits.admitted-users` | wire.relay 1.10.1 | §7 | full | admittedUsers | Only listed users are admitted; another user gets 503 assistant_disabled with no provider call |
-| `limits.tenant` | wire.relay 1.10.1 | §4 | full | tenantLimits | A tenant at its limit gets 429 tenant_limit_reached with no provider call |
-| `estimate.broken-reply` | wire.relay 1.10.1 | §7 | full | must-check | A broken reply without provider usage records the exact UTF-8 token estimate and estimated true |
-| `estimate.stopped-reply` | wire.relay 1.10.1 | §7 | full | must-check | A stopped stream without usage records estimated true and completionTokens within the received and sent bounds |
-| `estimate.counts-toward-limit` | wire.relay 1.10.1 | §7 | full | must-check | The estimated tokens of a broken reply count toward the per-user limit |
-| `cors.preflight` | wire.relay 1.10.1 | §1 | full | cors | An allowed origin's preflight grants the origin, each asked header and the path's method |
-| `cors.many-headers` | wire.relay 1.10.1 | §1 | full | cors | A preflight asking 60 headers, one 101 characters long, still succeeds for an allowed origin |
-| `cors.other-origin` | wire.relay 1.10.1 | §1 | full, quick | must-check | A preflight and a request from another origin never get Access-Control-Allow-Origin naming it |
-| `cors.expose` | wire.relay 1.10.1 | §1 | full | cors | Responses to the allowed origin expose X-ShikKit-Request-Id and Retry-After on 200 and 401 |
-| `cors.no-wildcard` | wire.relay 1.10.1 | §1 | full | must-check | No answer in the run has Access-Control-Allow-Origin: * |
-| `reports.accepted` | wire.relay 1.10.1 | §12 | full | reports | A valid activity report with known, unknown types and unknown fields gets 202 with an empty body |
-| `reports.bad-body` | wire.relay 1.10.1 | §12 | full | reports | Reports with no events, 51 events or a wrong shape get 400 invalid_request |
-| `reports.too-large` | wire.relay 1.10.1 | §12 | full | reports | A report body larger than 64 KB gets 413 request_too_large |
-| `reports.token` | wire.relay 1.10.1 | §12 | full | reports | A report without a token gets 401 unauthenticated |
-| `reports.kill-switch` | wire.relay 1.10.1 | §12 | full | reports | While the kill switch is active, a report is still accepted with 202 |
-| `reports.at-limit` | wire.relay 1.10.1 | §12 | full | reports | A user past the per-user limit can still send a report and gets 202 |
-| `reports.no-slot` | wire.relay 1.10.1 | §12 | full | reports | A report uses no concurrency slot and gets 202 while the user's streams are held |
-| `actions-off.list` | wire.relay 1.10.1 | §13 | full | actionsOff | The switched-off actions list answers 200 with actions_off text names and Cache-Control no-store |
-| `actions-off.token` | wire.relay 1.10.1 | §13 | full | actionsOff | A switched-off actions read without a token gets 401 unauthenticated |
-| `actions-off.kill-switch` | wire.relay 1.10.1 | §13 | full | actionsOff | While the kill switch is active, GET /allowances gets 503 assistant_disabled |
-| `actions-off.not-admitted` | wire.relay 1.10.1 | §13 | full | actionsOff | GET /allowances for a user outside the admitted list gets 503 assistant_disabled |
-| `actions-off.at-limit` | wire.relay 1.10.1 | §13 | full | actionsOff | A user past the per-user limit still reads GET /allowances with 200 |
-| `actions-off.no-slot` | wire.relay 1.10.1 | §13 | full | actionsOff | GET /allowances uses no concurrency slot and gets 200 while the user's streams are held |
-| `records.request-id` | wire.relay 1.10.1 | §3 | full | requestId | Every answer carrying X-ShikKit-Request-Id has a record with that requestId |
-| `records.one-per-request` | wire.relay 1.10.1 | §14 | full | must-check | Every answered chat request has exactly one chat record |
-| `records.identity` | wire.relay 1.10.1 | §14 | full | must-check | Records carry the user and a valid conversation id where the token was checked |
-| `records.conversation-id` | wire.relay 1.10.1 | §2 | full | must-check | Records keep only a conversation id of 1 to 64 letters, digits, - or _ and hold no other |
-| `records.kind` | wire.relay 1.10.1 | §14 | full | must-check | Records carry the request kind derived from the last message |
-| `records.tokens` | wire.relay 1.10.1 | §14 | full | must-check | Provider-counted record tokens equal the provider numbers and refused records have none |
-| `records.outcome` | wire.relay 1.10.1 | §14 | full | must-check | Records carry the answer status, outcome and failure or refusal reason |
-| `records.ending` | wire.relay 1.10.1 | §14 | full | must-check | Completed replies record ending complete, cut, actions or filtered by finish reason |
-| `records.actions` | wire.relay 1.10.1 | §14 | full | must-check | Records list asked action ids and only offered action names |
-| `records.no-content` | wire.relay 1.10.1 | §14 | full | must-check | No record line holds a canary, message text, token or key |
-| `records.other-fields` | wire.relay 1.10.1 | §14 | full | must-check | Optional record fields model, time, latencyMs and firstMs are accurate when present |
-| `interactions.count` | wire.relay 1.10.1 | §11 | full | interactions | Interaction counting follows the billable call and block-of-ten rules |
-| `reports.offered` | wire.relay 1.10.1 | §12 | quick | must-check | POST /events without a token answers 401 when reports are offered and 404 when they are not |
-| `actions-off.offered` | wire.relay 1.10.1 | §13 | quick | must-check | GET /allowances without a token answers 401 when switched-off actions are offered and 404 when they are not |
+| `errors.shape` | wire.relay 1.11.1 | §4 | full, quick | must-check | Every error answer on chat/completions uses the error body shape with text fields |
+| `errors.invalid-request` | wire.relay 1.11.1 | §4 | full | must-check | A body that is not JSON gets 400 invalid_request without a provider call |
+| `errors.no-secrets` | wire.relay 1.11.1 | §4 | full, quick | must-check | No error body or stream error frame holds a token, the provider key or a suite address |
+| `limits.request-size` | wire.relay 1.11.1 | §4 | full | must-check | A complete request larger than the declared limit gets 413 request_too_large |
+| `limits.refuse-before-body-size` | wire.relay 1.11.1 | §4 | full | must-check | A declared oversized body is refused with 413 before the whole body is read |
+| `limits.refuse-before-body-auth` | wire.relay 1.11.1 | §4 | full | must-check | A request without a token is refused before the body is read |
+| `forward.no-user-token` | wire.relay 1.11.1 | §2 | full | must-check | The user token is not forwarded to the provider |
+| `forward.no-conversation-id` | wire.relay 1.11.1 | §2 | full | must-check | The conversation id is not forwarded to the provider |
+| `forward.max-tokens` | wire.relay 1.11.1 | §2 | full | must-check | max_tokens is clamped to the relay's ceiling |
+| `forward.fields` | wire.relay 1.11.1 | §2 | full | must-check | Messages, tools, tool_choice and temperature reach the provider unchanged |
+| `request.required-headers` | wire.relay 1.11.1 | §9 | full | must-check | A chat request with only Authorization and Content-Type gets 200 |
+| `reply.json` | wire.relay 1.11.1 | §3 | full, quick | must-check | A non-streamed reply relays the text and usage numbers |
+| `reply.stream` | wire.relay 1.11.1 | §3 | full, quick | must-check | A streamed reply relays text, a usage chunk and a final [DONE] |
+| `reply.stream-incremental` | wire.relay 1.11.1 | §3 | full | must-check | A streamed reply arrives incrementally rather than buffered |
+| `reply.stream-crlf` | wire.relay 1.11.1 | §3 | full | must-check | A provider stream with CRLF line endings is relayed like LF |
+| `stream.provider-error` | wire.relay 1.11.1 | §5 | full | must-check | A provider error inside a stream becomes the relay's own upstream_unavailable frame |
+| `stream.broken` | wire.relay 1.11.1 | §5 | full | must-check | A provider stream that breaks off ends with the relay's upstream_unavailable frame |
+| `stream.silent` | wire.relay 1.11.1 | §5 | full | must-check | A silent provider stream gets an upstream_unavailable frame within the silence limit and its call is closed |
+| `upstream.rate-limited` | wire.relay 1.11.1 | §4 | full | must-check | A provider 429 becomes 503 upstream_unavailable without the provider error text |
+| `upstream.server-error` | wire.relay 1.11.1 | §4 | full | must-check | A provider 500 becomes 503 upstream_unavailable without the provider key or error text |
+| `upstream.error-in-200` | wire.relay 1.11.1 | §4 | full | must-check | A non-streamed provider 200 carrying an error object becomes 503 upstream_unavailable |
+| `upstream.timeout` | wire.relay 1.11.1 | §7 | full | must-check | A provider timeout gives 503 within the provider timeout, closes the provider call and frees the slot |
+| `limits.per-user` | wire.relay 1.11.1 | §7 | full | must-check | A per-user limit refuses the next request with usage_limit_reached, reset_at and Retry-After |
+| `limits.turn-grace` | wire.relay 1.11.1 | §7 | full | turnGrace | Turn grace admits a bounded number of tool results within its seconds and is renewed by a new user message |
+| `limits.concurrency` | wire.relay 1.11.1 | §7 | full | must-check | A request above the concurrency limit gets 429 too_many_requests with Retry-After |
+| `limits.kill-switch` | wire.relay 1.11.1 | §7 | full | must-check | While the kill switch is active, a chat request gets 503 assistant_disabled with no provider call |
+| `limits.admitted-users` | wire.relay 1.11.1 | §7 | full | admittedUsers | Only listed users are admitted; another user gets 503 assistant_disabled with no provider call |
+| `limits.tenant` | wire.relay 1.11.1 | §4 | full | tenantLimits | A tenant at its limit gets 429 tenant_limit_reached with no provider call |
+| `estimate.broken-reply` | wire.relay 1.11.1 | §7 | full | must-check | A broken reply without provider usage records the exact UTF-8 token estimate and estimated true |
+| `estimate.stopped-reply` | wire.relay 1.11.1 | §7 | full | must-check | A stopped stream without usage records estimated true and completionTokens within the received and sent bounds |
+| `estimate.counts-toward-limit` | wire.relay 1.11.1 | §7 | full | must-check | The estimated tokens of a broken reply count toward the per-user limit |
+| `cors.preflight` | wire.relay 1.11.1 | §1 | full | cors | An allowed origin's preflight grants the origin, each asked header and the path's method |
+| `cors.many-headers` | wire.relay 1.11.1 | §1 | full | cors | A preflight asking 60 headers, one 101 characters long, still succeeds for an allowed origin |
+| `cors.other-origin` | wire.relay 1.11.1 | §1 | full, quick | must-check | A preflight and a request from another origin never get Access-Control-Allow-Origin naming it |
+| `cors.expose` | wire.relay 1.11.1 | §1 | full | cors | Responses to the allowed origin expose X-ShikKit-Request-Id and Retry-After on 200 and 401 |
+| `cors.no-wildcard` | wire.relay 1.11.1 | §1 | full | must-check | No answer in the run has Access-Control-Allow-Origin: * |
+| `reports.accepted` | wire.relay 1.11.1 | §12 | full | reports | A valid activity report with known, unknown types and unknown fields gets 202 with an empty body |
+| `reports.bad-body` | wire.relay 1.11.1 | §12 | full | reports | Reports with no events, 51 events or a wrong shape get 400 invalid_request |
+| `reports.too-large` | wire.relay 1.11.1 | §12 | full | reports | A report body larger than 64 KB gets 413 request_too_large |
+| `reports.token` | wire.relay 1.11.1 | §12 | full | reports | A report without a token gets 401 unauthenticated |
+| `reports.kill-switch` | wire.relay 1.11.1 | §12 | full | reports | While the kill switch is active, a report is still accepted with 202 |
+| `reports.at-limit` | wire.relay 1.11.1 | §12 | full | reports | A user past the per-user limit can still send a report and gets 202 |
+| `reports.no-slot` | wire.relay 1.11.1 | §12 | full | reports | A report uses no concurrency slot and gets 202 while the user's streams are held |
+| `actions-off.list` | wire.relay 1.11.1 | §13 | full | actionsOff | The switched-off actions list answers 200 with actions_off text names and Cache-Control no-store |
+| `actions-off.token` | wire.relay 1.11.1 | §13 | full | actionsOff | A switched-off actions read without a token gets 401 unauthenticated |
+| `actions-off.kill-switch` | wire.relay 1.11.1 | §13 | full | actionsOff | While the kill switch is active, GET /allowances gets 503 assistant_disabled |
+| `actions-off.not-admitted` | wire.relay 1.11.1 | §13 | full | actionsOff | GET /allowances for a user outside the admitted list gets 503 assistant_disabled |
+| `actions-off.at-limit` | wire.relay 1.11.1 | §13 | full | actionsOff | A user past the per-user limit still reads GET /allowances with 200 |
+| `actions-off.no-slot` | wire.relay 1.11.1 | §13 | full | actionsOff | GET /allowances uses no concurrency slot and gets 200 while the user's streams are held |
+| `records.request-id` | wire.relay 1.11.1 | §3 | full | requestId | Every answer carrying X-ShikKit-Request-Id has a record with that requestId |
+| `records.one-per-request` | wire.relay 1.11.1 | §14 | full | must-check | Every answered chat request has exactly one chat record |
+| `records.identity` | wire.relay 1.11.1 | §14 | full | must-check | Records carry the user and a valid conversation id where the token was checked |
+| `records.conversation-id` | wire.relay 1.11.1 | §2 | full | must-check | Records keep only a conversation id of 1 to 64 letters, digits, - or _ and hold no other |
+| `records.kind` | wire.relay 1.11.1 | §14 | full | must-check | Records carry the request kind derived from the last message |
+| `records.tokens` | wire.relay 1.11.1 | §14 | full | must-check | Provider-counted record tokens equal the provider numbers and refused records have none |
+| `records.outcome` | wire.relay 1.11.1 | §14 | full | must-check | Records carry the answer status, outcome and failure or refusal reason |
+| `records.ending` | wire.relay 1.11.1 | §14 | full | must-check | Completed replies record ending complete, cut, actions or filtered by finish reason |
+| `records.actions` | wire.relay 1.11.1 | §14 | full | must-check | Records list asked action ids and only offered action names |
+| `records.no-content` | wire.relay 1.11.1 | §14 | full | must-check | No line holds message text, action content, a token or a key |
+| `records.other-fields` | wire.relay 1.11.1 | §14 | full | must-check | Optional record fields model, time, latencyMs and firstMs are accurate when present |
+| `interactions.count` | wire.relay 1.11.1 | §11 | full | interactions | Interaction counting follows the billable call and block-of-ten rules |
+| `content.message-text` | wire.relay 1.11.1 | §15 | full | recordedMessages | With X-ShikKit-Record-Messages true, one message record holds the request id, last message text and reply; no chat record holds either |
+| `content.message-permission` | wire.relay 1.11.1 | §2 | full | recordedMessages | Without the record header set to true, neither message text nor reply appears in any line |
+| `content.message-scope` | wire.relay 1.11.1 | §15 | full | recordedMessages | Message records hold only the last user message and reply, never earlier messages, system text, tools or tool results |
+| `content.message-cut` | wire.relay 1.11.1 | §15 | full | recordedMessages | Message text and reply over 8000 UTF-16 units are cut to a valid prefix and marked textCut |
+| `content.message-called` | wire.relay 1.11.1 | §15 | full | recordedMessages | Refused and summary requests leave no message text or reply in any line |
+| `content.message-only` | wire.relay 1.11.1 | §15 | full | recordedMessages | With only the message setting on, no action argument or result appears in any line |
+| `content.action-record` | wire.relay 1.11.1 | §15 | full | recordedActionContent | A recorded action line carries the action's arguments, result and tool_call_id |
+| `content.action-only` | wire.relay 1.11.1 | §15 | full | recordedActionContent | With only the action content setting on, no message text or reply appears in any line |
+| `content.no-secrets` | wire.relay 1.11.1 | §15 | full | must-check | No line holds a token or the provider key |
+| `reports.offered` | wire.relay 1.11.1 | §12 | quick | must-check | POST /events without a token answers 401 when reports are offered and 404 when they are not |
+| `actions-off.offered` | wire.relay 1.11.1 | §13 | quick | must-check | GET /allowances without a token answers 401 when switched-off actions are offered and 404 when they are not |
 
 ## What `conformant` means
 

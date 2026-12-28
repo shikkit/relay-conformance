@@ -117,7 +117,7 @@ export async function runConformance(
     baseUrl: "http://127.0.0.1:{port}/x/v1",
   });
 
-  const optional = {
+  const optional: Record<string, boolean> = {
     ...PLAN_OPTIONAL,
     tenantLimits: true,
     interactions: true,
@@ -129,10 +129,26 @@ export async function runConformance(
     admitted_users: arrangement({ ALLOWLIST: "{admittedUser}" }),
     silent_keys: arrangement({ JWKS_URL: "{silentJwksUrl}" }),
     tenant_at_limit: arrangement({ TENANT_AT_LIMIT: "on" }),
+    messages_on: arrangement({ LOG_MESSAGES: "on", MAX_REQUEST_BYTES: "32768" }),
+    action_content_on: arrangement({ LOG_ACTION_CONTENT: "on" }),
   };
   for (const name of options.omitArrangements ?? []) delete arrangements[name];
   if (options.arrangementOverrides !== undefined) {
     Object.assign(arrangements, options.arrangementOverrides);
+  }
+  const passedOptional = options.optional ?? {};
+  if (
+    passedOptional.recordedMessages === undefined &&
+    arrangements.messages_on !== undefined
+  ) {
+    optional.recordedMessages = true;
+  }
+  if (
+    passedOptional.recordedActionContent === undefined &&
+    arrangements.action_content_on !== undefined &&
+    optional.reports === true
+  ) {
+    optional.recordedActionContent = true;
   }
   const raw: Record<string, unknown> = {
     arrangements,

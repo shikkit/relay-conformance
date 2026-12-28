@@ -11,7 +11,7 @@ permissions:
 
 env:
   # To move the reference relay, change RELAY_COMMIT to a new shikkit/shikkit-flutter commit.
-  RELAY_COMMIT: f2612b56f3b9ef06663a7f70b51db0fabd9fc16f
+  RELAY_COMMIT: 8ef5c9a9935d7ade8d4f8892ffde58646daaee8d
 
 jobs:
   test:

@@ -89,6 +89,8 @@ const ARRANGEMENT_NEEDS: Partial<Record<Need, string>> = {
   admitted_users: "admitted_users",
   silent_keys: "silent_keys",
   tenant_at_limit: "tenant_at_limit",
+  messages_on: "messages_on",
+  action_content_on: "action_content_on",
 };
 
 const DECLARED_NEEDS: Need[] = [

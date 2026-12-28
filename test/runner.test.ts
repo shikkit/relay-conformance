@@ -75,7 +75,7 @@ function first(name = "endpoint.chat"): CheckDefinition {
     id: name,
     title: "first step",
     contract: "wire.relay",
-    version: "1.10.1",
+    version: "1.11.1",
     section: "1",
     levels: ["full"],
     stage: "first",
@@ -88,7 +88,7 @@ function check(partial: Partial<CheckDefinition> & { run: CheckDefinition["run"]
     id: "stub.rule",
     title: "stub rule",
     contract: "wire.relay",
-    version: "1.10.1",
+    version: "1.11.1",
     section: "4",
     levels: ["full"],
     stage: "parallel",
@@ -383,7 +383,7 @@ test("report includes contracts, never checked list, notes and screen sections",
     assert.equal(run.report.suite, "relay-conformance");
     assert.equal(run.report.level, "full");
     assert.deepEqual(run.report.contracts, [
-      { id: "wire.relay", version: "1.10.1" },
+      { id: "wire.relay", version: "1.11.1" },
       { id: "auth.relay", version: "1.4.0" },
     ]);
     assert.equal(

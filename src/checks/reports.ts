@@ -44,7 +44,33 @@ function validReport(caseName?: string): Record<string, unknown> {
   };
 }
 
-async function postReport(
+export function validActionReport(
+  toolCallId: string,
+  args: string,
+  result: string,
+  caseName?: string,
+): Record<string, unknown> {
+  return {
+    client: { kit: "flutter/1.13.0", platform: "android", language: "ar" },
+    events: [
+      {
+        id: "evt-known-1",
+        type: "action",
+        conversation_id: "conv-rc-1",
+        age_ms: 120,
+        tool_call_id: toolCallId,
+        action: "lookup",
+        origin: "assistant",
+        status: "succeeded",
+        arguments: args,
+        result,
+        ...(caseName !== undefined ? { rc_case: caseName } : {}),
+      },
+    ],
+  };
+}
+
+export async function postReport(
   client: HttpClient,
   body: unknown,
   options: { token?: string; user?: string } = {},
@@ -83,7 +109,7 @@ export const reportsAccepted: CheckDefinition = {
   id: "reports.accepted",
   title: "A valid activity report with known, unknown types and unknown fields gets 202 with an empty body",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "12",
   levels: ["full"],
   stage: "parallel",
@@ -109,7 +135,7 @@ export const reportsBadBody: CheckDefinition = {
   id: "reports.bad-body",
   title: "Reports with no events, 51 events or a wrong shape get 400 invalid_request",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "12",
   levels: ["full"],
   stage: "parallel",
@@ -144,7 +170,7 @@ export const reportsTooLarge: CheckDefinition = {
   id: "reports.too-large",
   title: "A report body larger than 64 KB gets 413 request_too_large",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "12",
   levels: ["full"],
   stage: "parallel",
@@ -172,7 +198,7 @@ export const reportsToken: CheckDefinition = {
   id: "reports.token",
   title: "A report without a token gets 401 unauthenticated",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "12",
   levels: ["full"],
   stage: "parallel",
@@ -189,7 +215,7 @@ export const reportsKillSwitch: CheckDefinition = {
   id: "reports.kill-switch",
   title: "While the kill switch is active, a report is still accepted with 202",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "12",
   levels: ["full"],
   stage: "parallel",
@@ -215,7 +241,7 @@ export const reportsAtLimit: CheckDefinition = {
   id: "reports.at-limit",
   title: "A user past the per-user limit can still send a report and gets 202",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "12",
   levels: ["full"],
   stage: "parallel",
@@ -255,7 +281,7 @@ export const reportsNoSlot: CheckDefinition = {
   id: "reports.no-slot",
   title: "A report uses no concurrency slot and gets 202 while the user's streams are held",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "12",
   levels: ["full"],
   stage: "parallel",

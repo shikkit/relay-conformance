@@ -153,7 +153,7 @@ test("a relay that exits during the run is reported as exited", async () => {
     id: "process.exit-during-run",
     title: "the relay exits during the run",
     contract: "wire.relay",
-    version: "1.10.1",
+    version: "1.11.1",
     section: "1",
     levels: ["full"],
     stage: "first",

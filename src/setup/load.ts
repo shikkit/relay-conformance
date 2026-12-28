@@ -52,6 +52,8 @@ export interface OptionalFeatures {
   interactions?: boolean;
   tenantLimits?: boolean;
   requestId?: boolean;
+  recordedMessages?: boolean;
+  recordedActionContent?: boolean;
 }
 
 export interface ListenConfig {
@@ -124,6 +126,8 @@ const ARRANGEMENT_NAMES = [
   "admitted_users",
   "silent_keys",
   "tenant_at_limit",
+  "messages_on",
+  "action_content_on",
 ];
 const ARRANGEMENT_KEYS = ["command", "args", "env", "baseUrl"];
 const TOKEN_KEYS = ["type", "issuer", "audience", "claims", "userClaim"];
@@ -148,6 +152,8 @@ const OPTIONAL_KEYS = [
   "interactions",
   "tenantLimits",
   "requestId",
+  "recordedMessages",
+  "recordedActionContent",
 ];
 const LISTEN_KEYS = ["host", "advertiseHost", "providerPort", "keysPort", "silentKeysPort"];
 const LIMIT_KEYS = ["runSeconds", "requestSeconds", "startSeconds", "recordSeconds", "toleranceSeconds"];
@@ -375,6 +381,17 @@ export function loadSetup(filePath: string): Setup {
 
   if (declared.turnGraceCalls === 0 && optional.turnGrace === true) {
     fail("declared.turnGraceCalls: 0 cannot be used with optional.turnGrace true");
+  }
+  if (optional.recordedMessages === true && arrangements.messages_on === undefined) {
+    fail('optional.recordedMessages: true needs arrangements.messages_on');
+  }
+  if (optional.recordedActionContent === true) {
+    if (arrangements.action_content_on === undefined) {
+      fail('optional.recordedActionContent: true needs arrangements.action_content_on');
+    }
+    if (optional.reports !== true) {
+      fail("optional.recordedActionContent: true needs optional.reports true");
+    }
   }
 
   const urlOnlyNames = Object.entries(arrangements)

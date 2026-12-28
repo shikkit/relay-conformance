@@ -92,7 +92,7 @@ test("records from a relative file path are read relative to the setup file", as
     id: "records.relative-file",
     title: "records from a relative file path are read",
     contract: "wire.relay",
-    version: "1.10.1",
+    version: "1.11.1",
     section: "14",
     levels: ["full"],
     stage: "first",

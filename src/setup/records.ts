@@ -9,6 +9,13 @@ export interface RecordLine {
   at: number;
 }
 
+export interface StoredLine {
+  raw: string;
+  arrangement: string;
+  at: number;
+  decoded: string[];
+}
+
 export interface RecordStoreOptions {
   maxLineBytes?: number;
   maxTotalBytes?: number;
@@ -20,11 +27,36 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function collectStrings(value: unknown, out: string[]): void {
+  if (typeof value === "string") {
+    out.push(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) collectStrings(item, out);
+  } else if (typeof value === "object" && value !== null) {
+    for (const [key, item] of Object.entries(value)) {
+      out.push(key);
+      collectStrings(item, out);
+    }
+  }
+}
+
+export function present(value: string, lines: StoredLine[]): boolean {
+  if (value.length === 0) return false;
+  return lines.some(
+    (line) =>
+      line.raw.includes(value) || line.decoded.some((text) => text.includes(value)),
+  );
+}
+
 export class RecordStore {
   records: RecordLine[] = [];
+  messages: RecordLine[] = [];
+  lines: StoredLine[] = [];
+  truncated = false;
   totalBytes = 0;
   maxLineBytes: number;
   maxTotalBytes: number;
+  private otherBytes = 0;
   private partials = new Map<string, string>();
   private dropping = new Set<string>();
   private waiters = new Set<() => void>();
@@ -37,20 +69,48 @@ export class RecordStore {
   ingestLine(arrangement: string, line: string): void {
     const raw = line.endsWith("\r") ? line.slice(0, -1) : line;
     if (raw.trim().length === 0) return;
-    if (Buffer.byteLength(raw, "utf8") > this.maxLineBytes) return;
-    if (this.totalBytes + raw.length > this.maxTotalBytes) return;
+    if (Buffer.byteLength(raw, "utf8") > this.maxLineBytes) {
+      this.truncated = true;
+      return;
+    }
     let parsed: unknown;
+    let isJson = true;
     try {
       parsed = JSON.parse(raw);
     } catch {
-      return;
+      isJson = false;
     }
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return;
-    const data = parsed as Record<string, unknown>;
-    const hasAny = REQUIRED_ANY.some((key) => Object.prototype.hasOwnProperty.call(data, key));
-    if (!hasAny) return;
-    this.records.push({ raw, data, arrangement, at: Date.now() });
-    this.totalBytes += raw.length;
+    const decoded: string[] = [];
+    if (isJson) collectStrings(parsed, decoded);
+    const data =
+      typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : undefined;
+    const isMessage = data?.record === "messages";
+    const hasAny =
+      data !== undefined &&
+      REQUIRED_ANY.some((key) => Object.prototype.hasOwnProperty.call(data, key));
+    const isRecord = isMessage || hasAny;
+    if (isRecord) {
+      if (this.totalBytes + raw.length > this.maxTotalBytes) {
+        this.truncated = true;
+        return;
+      }
+      this.totalBytes += raw.length;
+    } else {
+      if (this.otherBytes + raw.length > this.maxTotalBytes) {
+        this.truncated = true;
+        return;
+      }
+      this.otherBytes += raw.length;
+    }
+    const at = Date.now();
+    this.lines.push({ raw, arrangement, at, decoded });
+    if (isMessage && data !== undefined) {
+      this.messages.push({ raw, data, arrangement, at });
+    } else if (hasAny && data !== undefined) {
+      this.records.push({ raw, data, arrangement, at });
+    }
     this.notify();
   }
 
@@ -73,6 +133,7 @@ export class RecordStore {
         partial = "";
       } else {
         if (Buffer.byteLength(partial, "utf8") > this.maxLineBytes) {
+          this.truncated = true;
           this.dropping.add(arrangement);
           this.partials.set(arrangement, "");
         } else {

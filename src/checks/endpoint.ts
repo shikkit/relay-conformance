@@ -5,7 +5,7 @@ export const endpointChat: CheckDefinition = {
   id: "endpoint.chat",
   title: "The endpoint answers a chat request at the declared base path",
   contract: "wire.relay",
-  version: "1.10.1",
+  version: "1.11.1",
   section: "1",
   levels: ["full"],
   stage: "first",

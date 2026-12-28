@@ -278,6 +278,126 @@ test("defaults are filled and omitted declared and optional values stay omitted"
   assert.ok(setup.admittedUser.length > 0);
 });
 
+test("recordedMessages true needs arrangements.messages_on", () => {
+  assert.throws(
+    () =>
+      loadSetup(
+        tempSetup({
+          ...minimal,
+          optional: { recordedMessages: true },
+        }),
+      ),
+    (err: unknown) =>
+      err instanceof SetupError &&
+      /recordedMessages/.test(err.message) &&
+      /messages_on/.test(err.message),
+  );
+  const ok = loadSetup(
+    tempSetup({
+      ...minimal,
+      arrangements: {
+        ...minimal.arrangements,
+        messages_on: { baseUrl: "http://127.0.0.1:1/v1" },
+      },
+      optional: { recordedMessages: true },
+    }),
+  );
+  assert.equal(ok.optional.recordedMessages, true);
+});
+
+test("recordedActionContent true needs arrangements.action_content_on and reports true", () => {
+  assert.throws(
+    () =>
+      loadSetup(
+        tempSetup({
+          ...minimal,
+          optional: { recordedActionContent: true, reports: true },
+        }),
+      ),
+    (err: unknown) =>
+      err instanceof SetupError &&
+      /recordedActionContent/.test(err.message) &&
+      /action_content_on/.test(err.message),
+  );
+  const withArrangement = {
+    ...minimal.arrangements,
+    action_content_on: { baseUrl: "http://127.0.0.1:1/v1" },
+  };
+  assert.throws(
+    () =>
+      loadSetup(
+        tempSetup({
+          ...minimal,
+          arrangements: withArrangement,
+          optional: { recordedActionContent: true },
+        }),
+      ),
+    (err: unknown) =>
+      err instanceof SetupError &&
+      /recordedActionContent/.test(err.message) &&
+      /reports/.test(err.message),
+  );
+  assert.throws(
+    () =>
+      loadSetup(
+        tempSetup({
+          ...minimal,
+          arrangements: withArrangement,
+          optional: { recordedActionContent: true, reports: false },
+        }),
+      ),
+    (err: unknown) =>
+      err instanceof SetupError &&
+      /recordedActionContent/.test(err.message) &&
+      /reports/.test(err.message),
+  );
+  const ok = loadSetup(
+    tempSetup({
+      ...minimal,
+      arrangements: withArrangement,
+      optional: { recordedActionContent: true, reports: true },
+    }),
+  );
+  assert.equal(ok.optional.recordedActionContent, true);
+});
+
+test("false or omitted recording features need no arrangement", () => {
+  for (const optional of [
+    {},
+    { recordedMessages: false, recordedActionContent: false },
+    { recordedMessages: false, recordedActionContent: false, reports: false },
+  ]) {
+    const setup = loadSetup(tempSetup({ ...minimal, optional }));
+    assert.deepEqual(setup.optional, optional);
+  }
+});
+
+test("messages_on and action_content_on are accepted arrangement names", () => {
+  const setup = loadSetup(
+    tempSetup({
+      ...minimal,
+      arrangements: {
+        ...minimal.arrangements,
+        messages_on: { baseUrl: "http://127.0.0.1:1/v1" },
+        action_content_on: { baseUrl: "http://127.0.0.1:2/v1" },
+      },
+    }),
+  );
+  assert.equal(setup.arrangements.messages_on.urlOnly, true);
+  assert.equal(setup.arrangements.action_content_on.urlOnly, true);
+});
+
+test("a setup without the recording keys loads as before", () => {
+  const setup = loadSetup(
+    tempSetup({
+      ...minimal,
+      optional: { cors: true },
+    }),
+  );
+  assert.deepEqual(setup.optional, { cors: true });
+  assert.deepEqual(Object.keys(setup.arrangements), ["main"]);
+});
+
 test("placeholders are filled per arrangement", () => {
   const v = values();
   assert.equal(
